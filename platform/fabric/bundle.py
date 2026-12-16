@@ -16,6 +16,10 @@ from typing import Dict, Optional
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from .packages import DEFAULT_PACKAGES, load_package_files, policy_files
+
+DOMAINS = ["accounts", "counterparties", "market-data", "risk-compliance", "transactions"]
+
 BUNDLE_FORMAT = "fabric-governance-bundle/v1"
 SIGNATURE_ALGORITHM = "Ed25519"
 FABRIC_DIR = Path(__file__).resolve().parent
@@ -44,11 +48,7 @@ def _core_version(core_ttl: str) -> str:
 def collect(repo: Path) -> Dict[str, bytes]:
     """Every file the bundle carries, keyed by its path inside the bundle (always with forward slashes)."""
     repo = Path(repo)
-    files: Dict[str, bytes] = {}
-
-    for path in sorted((repo / "platform/governance/opa-policies").glob("*.rego")):
-        if not path.name.endswith("_test.rego"):
-            files[f"guardrails/{path.name}"] = path.read_bytes()
+    files: Dict[str, bytes] = dict(policy_files(repo))  # guardrails, and each domain's Rego and contracts
 
     core = (repo / "semantics/core/fintech-core.ttl").read_text()
     files["ontology/fintech-core.ttl"] = core.encode()
@@ -70,10 +70,9 @@ def collect(repo: Path) -> Dict[str, bytes]:
         raise FileNotFoundError(f"{gateways} is missing: run `make trust-keys` first")
     files["delegation/gateways.json"] = gateways.read_bytes()
 
-    for policy_dir in sorted((repo / "domains").glob("*/policy")):
-        domain = policy_dir.parent.name
-        for path in sorted(policy_dir.glob("*.rego")):
-            files[f"domains/{domain}/{path.name}"] = path.read_bytes()
+    # The signed policy packages (F3): each owner's signature over its own files. Run `make fabric-sign` first.
+    for name in ["platform"] + sorted(d for d in DOMAINS):
+        files.update(load_package_files(DEFAULT_PACKAGES, name))
     return files
 
 

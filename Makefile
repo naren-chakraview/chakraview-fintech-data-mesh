@@ -53,7 +53,10 @@ trust-keys:
 	python3 tools/dev-keys/publish_attestations.py
 	python3 tools/dev-gateway/make_config.py
 
-fabric-publish:
+fabric-sign:
+	PYTHONPATH=platform python3 -c "from fabric.packages import sign_packages; from pathlib import Path; sign_packages(Path('.'), Path('platform/fabric/keys'), Path('platform/fabric/packages'))"
+
+fabric-publish: fabric-sign
 	PYTHONPATH=platform python3 -m fabric.publish --out platform/fabric/out
 
 trust-test:

@@ -37,3 +37,4 @@ tools/dev-gateway/out/
 # Fabric control plane (F2): the fabric's signing key and the published governance bundle. Never committed.
 platform/fabric/keys/
 platform/fabric/out/
+platform/fabric/packages/
