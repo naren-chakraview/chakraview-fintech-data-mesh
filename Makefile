@@ -56,6 +56,7 @@ trust-keys:
 fabric-sign:
 	PYTHONPATH=platform python3 -c "from fabric.packages import sign_packages; from pathlib import Path; sign_packages(Path('.'), Path('platform/fabric/keys'), Path('platform/fabric/packages'))"
 
+# Run before `docker compose up`: every boundary admits platform/fabric/out at startup and refuses to start without it.
 fabric-publish: fabric-sign
 	PYTHONPATH=platform python3 -m fabric.publish --out platform/fabric/out
 

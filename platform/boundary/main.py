@@ -24,6 +24,7 @@ from shared.identity import Principal
 from delegation import DelegationError, GatewayTrust, JtiCache, load_gateway_trusts, verify_forwarded
 from proposals.payload import PayloadError
 from proposals.writer import GovernedWriter, ProposalConflict, ProposalNotFound
+from fabric.gate import FabricGate
 
 from . import consent
 from . import direct_writes
@@ -62,6 +63,9 @@ class Settings:
     boundary_spiffe_id: str
     loopback_port: int
     opa: OpaUrls = field(default_factory=OpaUrls.from_env)
+    # The governance bundle this boundary admits at startup (fabric F4). None only in tests that build the app directly;
+    # the container entrypoint (get_app) refuses to start without it.
+    fabric: Optional["FabricPaths"] = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -88,6 +92,25 @@ class Settings:
             boundary_spiffe_id=os.getenv("BOUNDARY_SPIFFE_ID", boundary_spiffe_id(domain)),
             loopback_port=int(os.getenv("LOOPBACK_PORT", "8080")),
             opa=OpaUrls.from_env(),
+            fabric=FabricPaths.from_env(),
+        )
+
+
+@dataclass(frozen=True)
+class FabricPaths:
+    bundle_dir: Path
+    anchors_dir: Path
+    state_dir: Path
+
+    @classmethod
+    def from_env(cls) -> Optional["FabricPaths"]:
+        bundle = os.getenv("FABRIC_BUNDLE_DIR")
+        if not bundle:
+            return None
+        return cls(
+            bundle_dir=Path(bundle),
+            anchors_dir=Path(os.getenv("FABRIC_ANCHORS_DIR", "/fabric/anchors")),
+            state_dir=Path(os.getenv("FABRIC_STATE_DIR", "/state/fabric")),
         )
 
 
@@ -165,6 +188,12 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
                writers: Optional[dict] = None, limits: Optional[governed.Limits] = None) -> FastAPI:
     # One boundary, one domain: the products of every other domain are not loaded here at all.
     products = {pid: p for pid, p in load_products(settings.domains_dir).items() if p["domain"] == settings.domain}
+    gate = None
+    if settings.fabric is not None:
+        gate = FabricGate(bundle_dir=settings.fabric.bundle_dir, anchors_dir=settings.fabric.anchors_dir,
+                          state_dir=settings.fabric.state_dir, domain=settings.domain,
+                          policy_root=settings.policy_root)
+        gate.admit()  # raises BundleRefused: the boundary does not start with a bundle it cannot verify
     if decide_fn is None:
         decide_fn = partial(decide, url=settings.opa.decision)
     if gateway_trusts is None:
@@ -198,11 +227,15 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
         decide=decide_fn,
         audit=audited,
         lineage_check=make_lineage_check(settings.lineage_dir, settings.lineage_trust_dir),
-        revisions=policy_revisions(
-            settings.policy_root,
-            {pid: settings.policy_root / "domains" / p["domain"] / "policy" / f"{p['name']}.rego"
-             for pid, p in products.items()},
-        ),
+        revisions={
+            **policy_revisions(
+                settings.policy_root,
+                {pid: settings.policy_root / "domains" / p["domain"] / "policy" / f"{p['name']}.rego"
+                 for pid, p in products.items()},
+            ),
+            # Every audit record names the bundle this boundary enforces (fabric F4).
+            **({"fabric_bundle": gate.admitted.identity()} if gate is not None else {}),
+        },
         clock=clock,
         sparql_endpoints=settings.fuseki_endpoints,
         sparql_transport=sparql_transport,
@@ -300,6 +333,14 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
     @app.get("/health")
     async def health():
         return {"status": "healthy", "products_loaded": len(products)}
+
+    @app.get("/fabric/status")
+    async def fabric_status():
+        # What this boundary enforces, and the drift from what the fabric publishes. Internal only: nginx does not
+        # route this path.
+        if gate is None:
+            return {"enforcing": None, "published": None, "drift": ["no governance bundle configured"]}
+        return gate.status()
 
     @app.post("/products/{product_id}/proposals", status_code=201)
     async def post_proposal(product_id: str, body: ProposalBody, caller: Caller = Depends(get_caller)):
@@ -426,4 +467,8 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
 
 def get_app() -> FastAPI:
     """Application factory for `uvicorn --factory boundary.main:get_app --app-dir platform`."""
-    return create_app(Settings.from_env())
+    settings = Settings.from_env()
+    if settings.fabric is None:
+        # Fail closed: a boundary does not start without a governance bundle to admit (fabric F4).
+        raise RuntimeError("FABRIC_BUNDLE_DIR is required: a boundary starts only with a verified governance bundle")
+    return create_app(settings)

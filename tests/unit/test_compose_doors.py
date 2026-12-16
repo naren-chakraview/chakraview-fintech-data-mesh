@@ -72,7 +72,19 @@ def test_each_domain_opa_loads_only_its_own_domains_policy():
     for domain in DOMAINS:
         volumes = [str(v) for v in services[f"opa-{domain}"]["volumes"]]
         domain_mounts = [v for v in volumes if "/domains/" in v]
-        assert domain_mounts == [f"./domains/{domain}/policy:/policies/domains/{domain}:ro"], domain
+        # Enforcement reads the bytes the fabric published and the boundary verifies (fabric F4), not the repo tree.
+        assert domain_mounts == [f"./platform/fabric/out/files/domains/{domain}/policy:/policies/domains/{domain}:ro"], domain
+
+
+def test_each_boundary_admits_the_published_bundle_and_pins_read_only_anchors():
+    services = compose()["services"]
+    for domain in DOMAINS:
+        boundary = services[f"boundary-{domain}"]
+        assert boundary["environment"]["FABRIC_BUNDLE_DIR"] == "/fabric/bundle", domain
+        volumes = [str(v) for v in boundary["volumes"]]
+        assert "./platform/fabric/out:/fabric/bundle:ro" in volumes, domain
+        assert "./platform/fabric/keys/anchors:/fabric/anchors:ro" in volumes, domain
+        assert f"fabric-state-{domain}:/state/fabric" in volumes, domain
 
 
 def test_each_boundary_is_one_domain_and_mounts_only_its_own_signing_key():
