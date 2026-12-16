@@ -87,7 +87,7 @@ def after() -> None:
                 (REPO / "platform/boundary/fixtures" / f"{RISK}.json").read_bytes().replace(b"0.82", b"0.19"))
             (tampered / f"{ACCOUNTS}.json").write_bytes(
                 (REPO / "platform/boundary/fixtures" / f"{ACCOUNTS}.json").read_bytes().replace(b"ACC-1001", b"ACC-9999"))
-            stack.boundary_app.state.services.reader = FixtureReader(tampered)
+            stack.services("accounts").reader = FixtureReader(tampered)
 
             r = client.get(risk_url, headers=analyst)
             print(f"risk-scores, one byte changed               -> {r.status_code} lineage_verified={r.json()['lineage_verified']}")

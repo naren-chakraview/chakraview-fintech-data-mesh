@@ -15,13 +15,13 @@ class OPAError(Exception):
     """OPA gave no valid masking decision; the read must fail."""
 
 
-async def opa_decide_strategy(policy_input: dict) -> str:
+async def opa_decide_strategy(policy_input: dict, *, url: Optional[str] = None) -> str:
     """Ask OPA which masking strategy applies to one column. Raises OPAError on any failure.
 
     policy_input carries the full decision input (principal, workload, product, action)
     plus `column` and `column_classification`.
     """
-    url = os.getenv("OPA_MASKING_URL", DEFAULT_OPA_MASKING_URL)
+    url = url or os.getenv("OPA_MASKING_URL", DEFAULT_OPA_MASKING_URL)
     try:
         async with httpx.AsyncClient(timeout=2.0) as client:
             response = await client.post(url, json={"input": policy_input})

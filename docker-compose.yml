@@ -13,7 +13,6 @@ networks:
     driver: bridge
 
 services:
-  # Kafka
   kafka:
     image: confluentinc/cp-kafka:7.5.0
     container_name: chakra-kafka
@@ -112,20 +111,55 @@ services:
     volumes:
       - grafana_data:/var/lib/grafana
 
-  # OPA: internal only. The boundary and discovery are its only callers. Policies are mounted from the repo.
-  opa:
+  # OPA for the accounts boundary only (fabric F1). It loads the platform guardrails and this domain's policy, nothing else.
+  opa-accounts:
     image: openpolicyagent/opa:1.0.0
-    container_name: chakra-opa
-    command: ["run", "--server", "--addr=0.0.0.0:8181",
-              "/policies/platform", "/policies/domains"]
+    container_name: chakra-opa-accounts
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "/policies/platform", "/policies/domains/accounts"]
+    networks: [internal]
+    volumes:
+      - ./platform/governance/opa-policies:/policies/platform:ro
+      - ./domains/accounts/policy:/policies/domains/accounts:ro
+
+  # OPA for the counterparties boundary only (fabric F1). It loads the platform guardrails and this domain's policy, nothing else.
+  opa-counterparties:
+    image: openpolicyagent/opa:1.0.0
+    container_name: chakra-opa-counterparties
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "/policies/platform", "/policies/domains/counterparties"]
+    networks: [internal]
+    volumes:
+      - ./platform/governance/opa-policies:/policies/platform:ro
+      - ./domains/counterparties/policy:/policies/domains/counterparties:ro
+
+  # OPA for the market-data boundary only (fabric F1). It loads the platform guardrails and this domain's policy, nothing else.
+  opa-market-data:
+    image: openpolicyagent/opa:1.0.0
+    container_name: chakra-opa-market-data
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "/policies/platform", "/policies/domains/market-data"]
+    networks: [internal]
+    volumes:
+      - ./platform/governance/opa-policies:/policies/platform:ro
+      - ./domains/market-data/policy:/policies/domains/market-data:ro
+
+  # OPA for the risk-compliance boundary only (fabric F1). It loads the platform guardrails and this domain's policy, nothing else.
+  opa-risk-compliance:
+    image: openpolicyagent/opa:1.0.0
+    container_name: chakra-opa-risk-compliance
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "/policies/platform", "/policies/domains/risk-compliance"]
     networks: [internal]
     volumes:
       - ./platform/governance/opa-policies:/policies/platform:ro
       - ./domains/risk-compliance/policy:/policies/domains/risk-compliance:ro
-      - ./domains/accounts/policy:/policies/domains/accounts:ro
+
+  # OPA for the transactions boundary only (fabric F1). It loads the platform guardrails and this domain's policy, nothing else.
+  opa-transactions:
+    image: openpolicyagent/opa:1.0.0
+    container_name: chakra-opa-transactions
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "/policies/platform", "/policies/domains/transactions"]
+    networks: [internal]
+    volumes:
+      - ./platform/governance/opa-policies:/policies/platform:ro
       - ./domains/transactions/policy:/policies/domains/transactions:ro
-      - ./domains/market-data/policy:/policies/domains/market-data:ro
-      - ./domains/counterparties/policy:/policies/domains/counterparties:ro
 
   # Elasticsearch (audit logs). Internal only.
   elasticsearch:
@@ -173,15 +207,154 @@ services:
       - "127.0.0.1:8090:8090"
     networks: [internal, edge]
 
-  # Boundary: the only network path to product data. Internal only; the gateway publishes.
-  boundary:
+  # The accounts boundary (fabric F1): the only network path to accounts product data. Internal only; the gateway publishes.
+  # It serves accounts products and refuses every other product. Its own OPA, its own signing key, its own state.
+  boundary-accounts:
     build:
       context: .
       dockerfile: platform/Dockerfile
-    container_name: chakra-boundary
+    container_name: chakra-boundary-accounts
     environment:
-      OPA_DECISION_URL: http://opa:8181/v1/data/data_mesh/access
-      OPA_MASKING_URL: http://opa:8181/v1/data/data_mesh/access/masking_strategy
+      DOMAIN: accounts
+      BOUNDARY_SPIFFE_ID: spiffe://chakracommerce.com/ns/accounts/sa/boundary
+      OPA_DECISION_URL: http://opa-accounts:8181/v1/data/data_mesh/access
+      OPA_MASKING_URL: http://opa-accounts:8181/v1/data/data_mesh/access/masking_strategy
+      OPA_WRITE_URL: http://opa-accounts:8181/v1/data/data_mesh/access/write_outcome
+      ES_URL: http://elasticsearch:9200
+      IDP_JWKS_URL: http://dev-idp:8090/.well-known/jwks.json
+      IDP_ISSUER: http://dev-idp:8090
+      IDP_AUDIENCE: data-mesh
+      POSTGRES_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/iceberg
+      FUSEKI_ENDPOINTS: '{}'
+      DOMAINS_DIR: /app/domains
+      POLICY_ROOT: /app
+      LINEAGE_DIR: /app/platform/lineage/attestations
+      LINEAGE_TRUST_DIR: /app/platform/lineage/trust-config
+      DELEGATION_TRUST_DIR: /config/boundary
+      # Customer IRIs are minted from the customer's identity and this key (addendum W3). Dev default; production sets it.
+      FINTECH_IRI_KEY: ${FINTECH_IRI_KEY:-demo-only-key-not-for-production}
+      # This domain's key alone signs what this boundary accepts. No other boundary mounts it.
+      PROPOSAL_SIGNING_KEY: /run/secrets/accounts-boundary.key
+    # Both listeners in one process: mTLS on 8443 (nginx), and loopback on 8080 (this boundary's own sidecar).
+    command: ["python", "-m", "boundary.serve"]
+    volumes:
+      # Writable: the governed writer publishes each accepted snapshot's signed statement here. The trust config is
+      # read-only, so the writer cannot change which key verifies what it wrote.
+      - ./platform/lineage/attestations:/app/platform/lineage/attestations
+      - ./platform/lineage/trust-config:/app/platform/lineage/trust-config:ro
+      - ./platform/lineage/keys/accounts-boundary.key:/run/secrets/accounts-boundary.key:ro
+      - ./tools/dev-ca/out/services/boundary-accounts:/certs:ro
+      - ./tools/dev-gateway/out/boundary-accounts:/config/boundary:ro
+    networks: [internal]
+    depends_on:
+      - opa-accounts
+      - postgres
+      - dev-idp
+      - elasticsearch
+
+  # The counterparties boundary (fabric F1): the only network path to counterparties product data. Internal only; the gateway publishes.
+  # It serves counterparties products and refuses every other product. Its own OPA, its own signing key, its own state.
+  boundary-counterparties:
+    build:
+      context: .
+      dockerfile: platform/Dockerfile
+    container_name: chakra-boundary-counterparties
+    environment:
+      DOMAIN: counterparties
+      BOUNDARY_SPIFFE_ID: spiffe://chakracommerce.com/ns/counterparties/sa/boundary
+      OPA_DECISION_URL: http://opa-counterparties:8181/v1/data/data_mesh/access
+      OPA_MASKING_URL: http://opa-counterparties:8181/v1/data/data_mesh/access/masking_strategy
+      OPA_WRITE_URL: http://opa-counterparties:8181/v1/data/data_mesh/access/write_outcome
+      ES_URL: http://elasticsearch:9200
+      IDP_JWKS_URL: http://dev-idp:8090/.well-known/jwks.json
+      IDP_ISSUER: http://dev-idp:8090
+      IDP_AUDIENCE: data-mesh
+      POSTGRES_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/iceberg
+      FUSEKI_ENDPOINTS: '{}'
+      DOMAINS_DIR: /app/domains
+      POLICY_ROOT: /app
+      LINEAGE_DIR: /app/platform/lineage/attestations
+      LINEAGE_TRUST_DIR: /app/platform/lineage/trust-config
+      DELEGATION_TRUST_DIR: /config/boundary
+      # Customer IRIs are minted from the customer's identity and this key (addendum W3). Dev default; production sets it.
+      FINTECH_IRI_KEY: ${FINTECH_IRI_KEY:-demo-only-key-not-for-production}
+      # This domain's key alone signs what this boundary accepts. No other boundary mounts it.
+      PROPOSAL_SIGNING_KEY: /run/secrets/counterparties-boundary.key
+    # Both listeners in one process: mTLS on 8443 (nginx), and loopback on 8080 (this boundary's own sidecar).
+    command: ["python", "-m", "boundary.serve"]
+    volumes:
+      # Writable: the governed writer publishes each accepted snapshot's signed statement here. The trust config is
+      # read-only, so the writer cannot change which key verifies what it wrote.
+      - ./platform/lineage/attestations:/app/platform/lineage/attestations
+      - ./platform/lineage/trust-config:/app/platform/lineage/trust-config:ro
+      - ./platform/lineage/keys/counterparties-boundary.key:/run/secrets/counterparties-boundary.key:ro
+      - ./tools/dev-ca/out/services/boundary-counterparties:/certs:ro
+      - ./tools/dev-gateway/out/boundary-counterparties:/config/boundary:ro
+    networks: [internal]
+    depends_on:
+      - opa-counterparties
+      - postgres
+      - dev-idp
+      - elasticsearch
+
+  # The market-data boundary (fabric F1): the only network path to market-data product data. Internal only; the gateway publishes.
+  # It serves market-data products and refuses every other product. Its own OPA, its own signing key, its own state.
+  boundary-market-data:
+    build:
+      context: .
+      dockerfile: platform/Dockerfile
+    container_name: chakra-boundary-market-data
+    environment:
+      DOMAIN: market-data
+      BOUNDARY_SPIFFE_ID: spiffe://chakracommerce.com/ns/market-data/sa/boundary
+      OPA_DECISION_URL: http://opa-market-data:8181/v1/data/data_mesh/access
+      OPA_MASKING_URL: http://opa-market-data:8181/v1/data/data_mesh/access/masking_strategy
+      OPA_WRITE_URL: http://opa-market-data:8181/v1/data/data_mesh/access/write_outcome
+      ES_URL: http://elasticsearch:9200
+      IDP_JWKS_URL: http://dev-idp:8090/.well-known/jwks.json
+      IDP_ISSUER: http://dev-idp:8090
+      IDP_AUDIENCE: data-mesh
+      POSTGRES_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/iceberg
+      FUSEKI_ENDPOINTS: '{}'
+      DOMAINS_DIR: /app/domains
+      POLICY_ROOT: /app
+      LINEAGE_DIR: /app/platform/lineage/attestations
+      LINEAGE_TRUST_DIR: /app/platform/lineage/trust-config
+      DELEGATION_TRUST_DIR: /config/boundary
+      # Customer IRIs are minted from the customer's identity and this key (addendum W3). Dev default; production sets it.
+      FINTECH_IRI_KEY: ${FINTECH_IRI_KEY:-demo-only-key-not-for-production}
+      # This domain's key alone signs what this boundary accepts. No other boundary mounts it.
+      PROPOSAL_SIGNING_KEY: /run/secrets/market-data-boundary.key
+    # Both listeners in one process: mTLS on 8443 (nginx), and loopback on 8080 (this boundary's own sidecar).
+    command: ["python", "-m", "boundary.serve"]
+    volumes:
+      # Writable: the governed writer publishes each accepted snapshot's signed statement here. The trust config is
+      # read-only, so the writer cannot change which key verifies what it wrote.
+      - ./platform/lineage/attestations:/app/platform/lineage/attestations
+      - ./platform/lineage/trust-config:/app/platform/lineage/trust-config:ro
+      - ./platform/lineage/keys/market-data-boundary.key:/run/secrets/market-data-boundary.key:ro
+      - ./tools/dev-ca/out/services/boundary-market-data:/certs:ro
+      - ./tools/dev-gateway/out/boundary-market-data:/config/boundary:ro
+    networks: [internal]
+    depends_on:
+      - opa-market-data
+      - postgres
+      - dev-idp
+      - elasticsearch
+
+  # The risk-compliance boundary (fabric F1): the only network path to risk-compliance product data. Internal only; the gateway publishes.
+  # It serves risk-compliance products and refuses every other product. Its own OPA, its own signing key, its own state.
+  boundary-risk-compliance:
+    build:
+      context: .
+      dockerfile: platform/Dockerfile
+    container_name: chakra-boundary-risk-compliance
+    environment:
+      DOMAIN: risk-compliance
+      BOUNDARY_SPIFFE_ID: spiffe://chakracommerce.com/ns/risk-compliance/sa/boundary
+      OPA_DECISION_URL: http://opa-risk-compliance:8181/v1/data/data_mesh/access
+      OPA_MASKING_URL: http://opa-risk-compliance:8181/v1/data/data_mesh/access/masking_strategy
+      OPA_WRITE_URL: http://opa-risk-compliance:8181/v1/data/data_mesh/access/write_outcome
       ES_URL: http://elasticsearch:9200
       IDP_JWKS_URL: http://dev-idp:8090/.well-known/jwks.json
       IDP_ISSUER: http://dev-idp:8090
@@ -195,20 +368,66 @@ services:
       DELEGATION_TRUST_DIR: /config/boundary
       # Customer IRIs are minted from the customer's identity and this key (addendum W3). Dev default; production sets it.
       FINTECH_IRI_KEY: ${FINTECH_IRI_KEY:-demo-only-key-not-for-production}
-      PROPOSAL_SIGNING_KEY: /run/secrets/governed-writer.key
-    # Both listeners in one process: mTLS on 8443 (nginx), and loopback on 8080 (the boundary's own sidecar).
+      # This domain's key alone signs what this boundary accepts. No other boundary mounts it.
+      PROPOSAL_SIGNING_KEY: /run/secrets/risk-compliance-boundary.key
+    # Both listeners in one process: mTLS on 8443 (nginx), and loopback on 8080 (this boundary's own sidecar).
     command: ["python", "-m", "boundary.serve"]
     volumes:
       # Writable: the governed writer publishes each accepted snapshot's signed statement here. The trust config is
       # read-only, so the writer cannot change which key verifies what it wrote.
       - ./platform/lineage/attestations:/app/platform/lineage/attestations
       - ./platform/lineage/trust-config:/app/platform/lineage/trust-config:ro
-      - ./platform/lineage/keys/governed-writer.key:/run/secrets/governed-writer.key:ro
-      - ./tools/dev-ca/out/services/boundary:/certs:ro
-      - ./tools/dev-gateway/out/boundary:/config/boundary:ro
+      - ./platform/lineage/keys/risk-compliance-boundary.key:/run/secrets/risk-compliance-boundary.key:ro
+      - ./tools/dev-ca/out/services/boundary-risk-compliance:/certs:ro
+      - ./tools/dev-gateway/out/boundary-risk-compliance:/config/boundary:ro
     networks: [internal, fuseki-risk]
     depends_on:
-      - opa
+      - opa-risk-compliance
+      - postgres
+      - dev-idp
+      - elasticsearch
+
+  # The transactions boundary (fabric F1): the only network path to transactions product data. Internal only; the gateway publishes.
+  # It serves transactions products and refuses every other product. Its own OPA, its own signing key, its own state.
+  boundary-transactions:
+    build:
+      context: .
+      dockerfile: platform/Dockerfile
+    container_name: chakra-boundary-transactions
+    environment:
+      DOMAIN: transactions
+      BOUNDARY_SPIFFE_ID: spiffe://chakracommerce.com/ns/transactions/sa/boundary
+      OPA_DECISION_URL: http://opa-transactions:8181/v1/data/data_mesh/access
+      OPA_MASKING_URL: http://opa-transactions:8181/v1/data/data_mesh/access/masking_strategy
+      OPA_WRITE_URL: http://opa-transactions:8181/v1/data/data_mesh/access/write_outcome
+      ES_URL: http://elasticsearch:9200
+      IDP_JWKS_URL: http://dev-idp:8090/.well-known/jwks.json
+      IDP_ISSUER: http://dev-idp:8090
+      IDP_AUDIENCE: data-mesh
+      POSTGRES_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/iceberg
+      FUSEKI_ENDPOINTS: '{}'
+      DOMAINS_DIR: /app/domains
+      POLICY_ROOT: /app
+      LINEAGE_DIR: /app/platform/lineage/attestations
+      LINEAGE_TRUST_DIR: /app/platform/lineage/trust-config
+      DELEGATION_TRUST_DIR: /config/boundary
+      # Customer IRIs are minted from the customer's identity and this key (addendum W3). Dev default; production sets it.
+      FINTECH_IRI_KEY: ${FINTECH_IRI_KEY:-demo-only-key-not-for-production}
+      # This domain's key alone signs what this boundary accepts. No other boundary mounts it.
+      PROPOSAL_SIGNING_KEY: /run/secrets/transactions-boundary.key
+    # Both listeners in one process: mTLS on 8443 (nginx), and loopback on 8080 (this boundary's own sidecar).
+    command: ["python", "-m", "boundary.serve"]
+    volumes:
+      # Writable: the governed writer publishes each accepted snapshot's signed statement here. The trust config is
+      # read-only, so the writer cannot change which key verifies what it wrote.
+      - ./platform/lineage/attestations:/app/platform/lineage/attestations
+      - ./platform/lineage/trust-config:/app/platform/lineage/trust-config:ro
+      - ./platform/lineage/keys/transactions-boundary.key:/run/secrets/transactions-boundary.key:ro
+      - ./tools/dev-ca/out/services/boundary-transactions:/certs:ro
+      - ./tools/dev-gateway/out/boundary-transactions:/config/boundary:ro
+    networks: [internal]
+    depends_on:
+      - opa-transactions
       - postgres
       - dev-idp
       - elasticsearch
@@ -227,12 +446,17 @@ services:
       IDP_JWKS_URL: http://dev-idp:8090/.well-known/jwks.json
       IDP_ISSUER: http://dev-idp:8090
       IDP_AUDIENCE: data-mesh
-      OPA_DECISION_URL: http://opa:8181/v1/data/data_mesh/access
       POSTGRES_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/iceberg
       DOMAINS_DIR: /app/domains
+      # Discovery asks each domain's own OPA for an access decision (fabric F1). A domain with no entry is refused.
+      DOMAIN_OPA_URLS: '{"accounts": "http://opa-accounts:8181", "counterparties": "http://opa-counterparties:8181", "market-data": "http://opa-market-data:8181", "risk-compliance": "http://opa-risk-compliance:8181", "transactions": "http://opa-transactions:8181"}'
     networks: [internal]
     depends_on:
-      - opa
+      - opa-accounts
+      - opa-counterparties
+      - opa-market-data
+      - opa-risk-compliance
+      - opa-transactions
       - postgres
       - dev-idp
 
@@ -247,22 +471,77 @@ services:
       - "127.0.0.1:8443:8443"
     networks: [internal, edge]
     depends_on:
-      - boundary
+      - boundary-accounts
+      - boundary-counterparties
+      - boundary-market-data
+      - boundary-risk-compliance
+      - boundary-transactions
       - discovery
 
-  # Delegation sidecars (zt-gateway), pinned to a commit of the public repo. A sidecar shares the network namespace of
-  # the one workload it serves, so its loopback is that workload's alone. See
-  # docs/case-study/fintech-governance/agent-gaps.md (the sidecar topology).
-  boundary-zt:
+  # The delegation sidecar of the accounts boundary (zt-gateway). Shares that boundary's network namespace, so its loopback
+  # is that boundary's alone, and it has its own key and its own audience.
+  boundary-accounts-zt:
     build:
       context: https://github.com/naren-chakraview/zero-trust-rs.git#v0.4.4
-    container_name: chakra-boundary-zt
-    network_mode: "service:boundary"
+    container_name: chakra-boundary-accounts-zt
+    network_mode: "service:boundary-accounts"
     command: ["/config/gateway.yaml"]
     volumes:
-      - ./tools/dev-gateway/out/boundary-zt:/config:ro
+      - ./tools/dev-gateway/out/boundary-accounts-zt:/config:ro
     depends_on:
-      - boundary
+      - boundary-accounts
+
+  # The delegation sidecar of the counterparties boundary (zt-gateway). Shares that boundary's network namespace, so its loopback
+  # is that boundary's alone, and it has its own key and its own audience.
+  boundary-counterparties-zt:
+    build:
+      context: https://github.com/naren-chakraview/zero-trust-rs.git#v0.4.4
+    container_name: chakra-boundary-counterparties-zt
+    network_mode: "service:boundary-counterparties"
+    command: ["/config/gateway.yaml"]
+    volumes:
+      - ./tools/dev-gateway/out/boundary-counterparties-zt:/config:ro
+    depends_on:
+      - boundary-counterparties
+
+  # The delegation sidecar of the market-data boundary (zt-gateway). Shares that boundary's network namespace, so its loopback
+  # is that boundary's alone, and it has its own key and its own audience.
+  boundary-market-data-zt:
+    build:
+      context: https://github.com/naren-chakraview/zero-trust-rs.git#v0.4.4
+    container_name: chakra-boundary-market-data-zt
+    network_mode: "service:boundary-market-data"
+    command: ["/config/gateway.yaml"]
+    volumes:
+      - ./tools/dev-gateway/out/boundary-market-data-zt:/config:ro
+    depends_on:
+      - boundary-market-data
+
+  # The delegation sidecar of the risk-compliance boundary (zt-gateway). Shares that boundary's network namespace, so its loopback
+  # is that boundary's alone, and it has its own key and its own audience.
+  boundary-risk-compliance-zt:
+    build:
+      context: https://github.com/naren-chakraview/zero-trust-rs.git#v0.4.4
+    container_name: chakra-boundary-risk-compliance-zt
+    network_mode: "service:boundary-risk-compliance"
+    command: ["/config/gateway.yaml"]
+    volumes:
+      - ./tools/dev-gateway/out/boundary-risk-compliance-zt:/config:ro
+    depends_on:
+      - boundary-risk-compliance
+
+  # The delegation sidecar of the transactions boundary (zt-gateway). Shares that boundary's network namespace, so its loopback
+  # is that boundary's alone, and it has its own key and its own audience.
+  boundary-transactions-zt:
+    build:
+      context: https://github.com/naren-chakraview/zero-trust-rs.git#v0.4.4
+    container_name: chakra-boundary-transactions-zt
+    network_mode: "service:boundary-transactions"
+    command: ["/config/gateway.yaml"]
+    volumes:
+      - ./tools/dev-gateway/out/boundary-transactions-zt:/config:ro
+    depends_on:
+      - boundary-transactions
 
   # The scripted risk-review agent. It holds no credential of its own: its sidecar issues each call's token.
   agent:
@@ -275,9 +554,9 @@ services:
       ANALYST_TOKEN_URL: http://dev-idp:8090/token/risk-analyst
       IDP_ISSUER: http://dev-idp:8090
       ADMIN_URL: https://localhost:6443
-      BOUNDARY_URL: https://boundary:8444
+      # One boundary per domain, each reached through its own sidecar (fabric F1).
+      BOUNDARY_ROUTES: '{"accounts": {"url": "https://boundary-accounts:8444", "spiffe_id": "spiffe://chakracommerce.com/ns/accounts/sa/boundary"}, "counterparties": {"url": "https://boundary-counterparties:8444", "spiffe_id": "spiffe://chakracommerce.com/ns/counterparties/sa/boundary"}, "market-data": {"url": "https://boundary-market-data:8444", "spiffe_id": "spiffe://chakracommerce.com/ns/market-data/sa/boundary"}, "risk-compliance": {"url": "https://boundary-risk-compliance:8444", "spiffe_id": "spiffe://chakracommerce.com/ns/risk-compliance/sa/boundary"}, "transactions": {"url": "https://boundary-transactions:8444", "spiffe_id": "spiffe://chakracommerce.com/ns/transactions/sa/boundary"}}'
       AGENT_SPIFFE_ID: spiffe://chakracommerce.com/ns/agents/sa/risk-review-agent
-      BOUNDARY_SPIFFE_ID: spiffe://chakracommerce.com/ns/boundary/sa/boundary
       CLIENT_CERT: /certs/risk-review-agent.pem
       CLIENT_KEY: /certs/risk-review-agent.key
       CA_CERT: /certs/ca.pem
@@ -287,7 +566,11 @@ services:
     restart: "no"
     depends_on:
       - dev-idp
-      - boundary-zt
+      - boundary-accounts-zt
+      - boundary-counterparties-zt
+      - boundary-market-data-zt
+      - boundary-risk-compliance-zt
+      - boundary-transactions-zt
 
   # The onboarding agent (the customer-intake path, addendum W3). Deterministic: see examples/agent-gaps/onboarding_mock.py.
   onboarding-agent:
@@ -300,9 +583,8 @@ services:
       IDP_TOKEN_URL: http://dev-idp:8090/token/ada-customer
       IDP_ISSUER: http://dev-idp:8090
       ADMIN_URL: https://localhost:6443
-      BOUNDARY_URL: https://boundary:8444
+      BOUNDARY_ROUTES: '{"accounts": {"url": "https://boundary-accounts:8444", "spiffe_id": "spiffe://chakracommerce.com/ns/accounts/sa/boundary"}, "counterparties": {"url": "https://boundary-counterparties:8444", "spiffe_id": "spiffe://chakracommerce.com/ns/counterparties/sa/boundary"}, "market-data": {"url": "https://boundary-market-data:8444", "spiffe_id": "spiffe://chakracommerce.com/ns/market-data/sa/boundary"}, "risk-compliance": {"url": "https://boundary-risk-compliance:8444", "spiffe_id": "spiffe://chakracommerce.com/ns/risk-compliance/sa/boundary"}, "transactions": {"url": "https://boundary-transactions:8444", "spiffe_id": "spiffe://chakracommerce.com/ns/transactions/sa/boundary"}}'
       AGENT_SPIFFE_ID: spiffe://chakracommerce.com/ns/agents/sa/onboarding-agent
-      BOUNDARY_SPIFFE_ID: spiffe://chakracommerce.com/ns/boundary/sa/boundary
       CLIENT_CERT: /certs/onboarding-agent.pem
       CLIENT_KEY: /certs/onboarding-agent.key
       CA_CERT: /certs/ca.pem
@@ -314,7 +596,11 @@ services:
     restart: "no"
     depends_on:
       - dev-idp
-      - boundary-zt
+      - boundary-accounts-zt
+      - boundary-counterparties-zt
+      - boundary-market-data-zt
+      - boundary-risk-compliance-zt
+      - boundary-transactions-zt
 
   onboarding-zt:
     build:
@@ -337,6 +623,7 @@ services:
       - ./tools/dev-gateway/out/agent-zt:/config:ro
     depends_on:
       - agent
+
 
 volumes:
   postgres_data:

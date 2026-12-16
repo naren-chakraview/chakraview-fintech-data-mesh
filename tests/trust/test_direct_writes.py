@@ -64,7 +64,8 @@ def snapshot_rows(stack, product):
 
 
 def customer_agent(stack, customer=CUSTOMER, kyc=KYC):
-    return stack.delegated_headers(customer, ["customer"], [ONBOARD], attributes={"kyc_id": kyc})
+    return stack.delegated_headers(customer, ["customer"], [ONBOARD], attributes={"kyc_id": kyc},
+                                   domain="accounts")
 
 
 def risk_producer(stack):
@@ -269,7 +270,7 @@ def test_an_append_product_refuses_a_key_it_already_holds(stack):
 
 def test_a_write_that_cannot_be_audited_changes_nothing(stack):
     grant(stack, CUSTOMER, ONBOARD, INTAKE, ["customer_iri", "legal_name", "ssn", "address"])
-    services = stack.boundary_app.state.services
+    services = stack.services(INTAKE)
     original = services.audit
 
     async def broken(record):

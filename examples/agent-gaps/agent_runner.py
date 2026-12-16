@@ -7,8 +7,8 @@ Environment (set in docker-compose.yml):
   ANALYST_TOKEN_URL   the dev IdP's token endpoint for the analyst (the consent stand-in)
   IDP_ISSUER          the IdP's iss, which the sidecar must trust for the edge mint
   ADMIN_URL           the agent sidecar's admin listener, on the shared loopback
-  BOUNDARY_URL        the boundary's sidecar, over mTLS
-  AGENT_SPIFFE_ID, BOUNDARY_SPIFFE_ID
+  BOUNDARY_ROUTES     one entry per domain: that boundary's sidecar URL and its SPIFFE ID (see channels.py)
+  AGENT_SPIFFE_ID
   CLIENT_CERT, CLIENT_KEY, CA_CERT   the agent's certificate and the dev CA
 """
 
@@ -25,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from agent import RiskReviewAgent  # noqa: E402
-from channels import HttpChannel  # noqa: E402
+from channels import HttpChannel, boundaries_from_env  # noqa: E402
 
 
 def analyst_token(url: str) -> str:
@@ -39,7 +39,7 @@ def wait_for_sidecar(channel: HttpChannel, attempts: int = 60) -> None:
     last = None
     for _ in range(attempts):
         try:
-            channel._delegated_token()
+            channel.ready()
             return
         except (httpx.HTTPError, KeyError) as exc:
             last = exc
@@ -50,11 +50,10 @@ def wait_for_sidecar(channel: HttpChannel, attempts: int = 60) -> None:
 def main() -> None:
     channel = HttpChannel(
         admin_url=os.environ["ADMIN_URL"],
-        boundary_url=os.environ["BOUNDARY_URL"],
+        boundaries=boundaries_from_env(os.environ["BOUNDARY_ROUTES"]),
         idp_url=os.environ["ANALYST_TOKEN_URL"],
         idp_issuer=os.environ["IDP_ISSUER"],
         agent_spiffe_id=os.environ["AGENT_SPIFFE_ID"],
-        boundary_spiffe_id=os.environ["BOUNDARY_SPIFFE_ID"],
         cert=(os.environ["CLIENT_CERT"], os.environ["CLIENT_KEY"]),
         ca=os.environ["CA_CERT"],
         user_token=analyst_token(os.environ["ANALYST_TOKEN_URL"]),

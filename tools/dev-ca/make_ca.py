@@ -33,6 +33,9 @@ WORKLOADS = {
 }
 GATEWAY_SPIFFE = "spiffe://chakracommerce.com/ns/edge/sa/gateway"
 
+# One boundary per domain (fabric F1). Each boundary and each boundary's delegation sidecar has its own certificate.
+DOMAINS = ["accounts", "counterparties", "market-data", "risk-compliance", "transactions"]
+
 
 def _pem_key(key) -> bytes:
     return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
@@ -77,8 +80,9 @@ def main() -> None:
 
     # The delegation sidecars (zt-gateway, one per delegating workload). Each serves TLS with a dev CA certificate
     # that clients on the same network trust. Development only.
-    for sidecar, names in (("agent-zt", ["localhost", "agent-zt"]), ("boundary-zt", ["boundary", "localhost"]),
-                           ("onboarding-zt", ["localhost", "onboarding-zt"])):
+    sidecars = [("agent-zt", ["localhost", "agent-zt"]), ("onboarding-zt", ["localhost", "onboarding-zt"])]
+    sidecars += [(f"boundary-{d}-zt", [f"boundary-{d}", "localhost"]) for d in DOMAINS]
+    for sidecar, names in sidecars:
         key, cert = issue_server_cert(dev_key, dev_cert, names)
         target = OUT / "services" / sidecar
         _write(target / "server.key", key)
@@ -86,7 +90,7 @@ def main() -> None:
         _write(target / "ca.pem", _pem_cert(dev_cert))
         print(f"issued {sidecar} server certificate (dev CA)")
 
-    for service in ("boundary", "discovery"):
+    for service in [f"boundary-{d}" for d in DOMAINS] + ["discovery"]:
         key, cert = issue_server_cert(internal_key, internal_cert, [service])
         target = OUT / "services" / service
         _write(target / "server.key", key)

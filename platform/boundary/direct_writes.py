@@ -116,7 +116,7 @@ async def direct_write(services: Services, writer: Optional[GovernedWriter], lim
         "subject_consent": contract["subject_consent"],
     }
     try:
-        outcome = await decide_write_outcome(base)
+        outcome = await decide_write_outcome(base, url=services.opa.write)
     except Exception as exc:  # OPA unreachable or malformed: refuse, never guess
         raise Denied(503, "policy unavailable; nothing written") from exc
     if outcome == "refused_pii":

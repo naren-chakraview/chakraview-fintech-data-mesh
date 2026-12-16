@@ -4,7 +4,7 @@ In production an owner approves an access request and the approval creates these
 that approval, for the compose demo. It grants the risk analyst's read of the risk scores, for the agent's workload
 only, and the agent's propose on the review notes. Run inside the boundary container:
 
-    docker compose exec boundary python /app/tools/dev-gateway/grant_agent.py
+    docker compose exec boundary-risk-compliance python /app/tools/dev-gateway/grant_agent.py
 """
 
 from datetime import timedelta

@@ -58,7 +58,7 @@ def after() -> None:
                 "product": {"id": PRODUCT, "domain": "accounts", "name": "account-master",
                             "classification": "pii", "approval_required": True, "owner": "accounts-domain"},
             }
-            decision = asyncio.run(decide(decide_input))
+            decision = asyncio.run(decide(decide_input, url=f"{stack.opa_urls['accounts']}/v1/data/data_mesh/access"))
             print(f"domain says allow=true; read with NO verified person -> allow={decision.allow}  (platform guardrail)")
 
             analyst = stack.headers(stack.token("analyst@chakra.fintech", roles=["analyst"]))

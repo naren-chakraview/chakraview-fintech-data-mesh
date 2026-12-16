@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Smoke test of the running trust stack, through the mTLS gateway.
-# Needs: `make trust-keys`, then `docker compose up -d postgres opa dev-idp elasticsearch boundary discovery gateway`.
+# Needs: `make trust-keys`, then `docker compose up -d postgres dev-idp elasticsearch discovery gateway` and the five
+# domain boundaries (`boundary-<domain>`, each with its `opa-<domain>`), or simply `docker compose up -d`.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

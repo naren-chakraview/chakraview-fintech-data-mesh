@@ -21,9 +21,9 @@ def fresh_state(stack):
     from shared.governance.grants import MemoryGrantStore
     from datetime import datetime, timezone
 
-    services = stack.boundary_app.state.services
     store = MemoryGrantStore()
-    services.grants = store
+    for app in stack.apps.values():
+        app.state.services.grants = store
     stack.grants = store
     stack.discovery.grants = store
     stack.audit_records.clear()

@@ -76,12 +76,12 @@ def check(results: List[Tuple[str, int, str]]) -> None:
 
 
 def main() -> int:
-    from channels import HttpChannel
+    from channels import HttpChannel, boundaries_from_env
     token = _fetch_customer_token(os.environ["IDP_TOKEN_URL"])
     channel = HttpChannel(
-        admin_url=os.environ["ADMIN_URL"], boundary_url=os.environ["BOUNDARY_URL"],
+        admin_url=os.environ["ADMIN_URL"], boundaries=boundaries_from_env(os.environ["BOUNDARY_ROUTES"]),
         idp_url=os.environ["IDP_TOKEN_URL"], idp_issuer=os.environ["IDP_ISSUER"],
-        agent_spiffe_id=os.environ["AGENT_SPIFFE_ID"], boundary_spiffe_id=os.environ["BOUNDARY_SPIFFE_ID"],
+        agent_spiffe_id=os.environ["AGENT_SPIFFE_ID"],
         cert=(os.environ["CLIENT_CERT"], os.environ["CLIENT_KEY"]), ca=os.environ["CA_CERT"], user_token=token,
     )
     _wait_for_sidecar(channel)
@@ -107,7 +107,7 @@ def _wait_for_sidecar(channel, attempts: int = 60) -> None:
     last = None
     for _ in range(attempts):
         try:
-            channel._delegated_token()
+            channel.ready()
             return
         except Exception as exc:  # the sidecar is still starting
             last = exc

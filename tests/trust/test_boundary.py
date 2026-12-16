@@ -191,12 +191,15 @@ def test_audit_failure_returns_no_rows(stack):
 
 def test_opa_unreachable_returns_503_and_no_rows(stack):
     grant(stack)
-    original = os.environ["OPA_DECISION_URL"]
-    os.environ["OPA_DECISION_URL"] = "http://127.0.0.1:9/v1/data/data_mesh/access"
+    # The boundary holds its own OPA URLs (Services.opa), so the test points this boundary at a dead port.
+    from boundary.policy import OpaUrls
+    services = stack.boundary_app.state.services
+    original = services.opa
+    services.opa = OpaUrls.for_base("http://127.0.0.1:9")
     try:
         r = read(stack)
     finally:
-        os.environ["OPA_DECISION_URL"] = original
+        services.opa = original
 
     assert r.status_code == 503
     assert "rows" not in r.json()

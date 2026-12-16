@@ -7,7 +7,13 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 
-INTERNAL_SERVICES = {"minio", "iceberg-catalog", "postgres", "opa", "elasticsearch", "risk-compliance-fuseki", "boundary", "discovery"}
+DOMAINS = ["accounts", "counterparties", "market-data", "risk-compliance", "transactions"]
+BOUNDARIES = [f"boundary-{d}" for d in DOMAINS]
+OPAS = [f"opa-{d}" for d in DOMAINS]
+SIDECARS = [f"boundary-{d}-zt" for d in DOMAINS]
+
+INTERNAL_SERVICES = {"minio", "iceberg-catalog", "postgres", "elasticsearch", "risk-compliance-fuseki",
+                     "discovery", *OPAS, *BOUNDARIES}
 
 
 def compose():
@@ -23,8 +29,8 @@ def test_storage_and_services_publish_no_host_ports():
 
 def test_only_the_gateway_and_dev_idp_have_trust_ports():
     services = compose()["services"]
-    trust = {"gateway", "dev-idp", "boundary", "discovery", "opa", "postgres", "minio", "iceberg-catalog",
-             "elasticsearch", "risk-compliance-fuseki"}
+    trust = {"gateway", "dev-idp", "discovery", "postgres", "minio", "iceberg-catalog", "elasticsearch",
+             "risk-compliance-fuseki", *OPAS, *BOUNDARIES}
     published = {name for name in trust if services.get(name, {}).get("ports")}
 
     assert published == {"gateway", "dev-idp"}
@@ -53,11 +59,32 @@ def test_domain_composes_publish_no_ports():
         assert "ports:" not in path.read_text(), path
 
 
-def test_opa_is_pinned_and_not_published():
-    opa = compose()["services"]["opa"]
+def test_every_domain_opa_is_pinned_and_not_published():
+    services = compose()["services"]
+    for name in OPAS:
+        assert services[name]["image"] == "openpolicyagent/opa:1.0.0", name
+        assert "ports" not in services[name], name
 
-    assert opa["image"] == "openpolicyagent/opa:1.0.0"
-    assert "ports" not in opa
+
+def test_each_domain_opa_loads_only_its_own_domains_policy():
+    """One OPA per domain (fabric F1): the platform guardrails and that domain's policy, never another domain's."""
+    services = compose()["services"]
+    for domain in DOMAINS:
+        volumes = [str(v) for v in services[f"opa-{domain}"]["volumes"]]
+        domain_mounts = [v for v in volumes if "/domains/" in v]
+        assert domain_mounts == [f"./domains/{domain}/policy:/policies/domains/{domain}:ro"], domain
+
+
+def test_each_boundary_is_one_domain_and_mounts_only_its_own_signing_key():
+    services = compose()["services"]
+    for domain in DOMAINS:
+        boundary = services[f"boundary-{domain}"]
+        assert boundary["environment"]["DOMAIN"] == domain
+        assert boundary["environment"]["PROPOSAL_SIGNING_KEY"] == f"/run/secrets/{domain}-boundary.key"
+        keys = [str(v) for v in boundary["volumes"] if str(v).endswith(".key:/run/secrets/" + f"{domain}-boundary.key:ro")]
+        assert len(keys) == 1, domain
+        other_keys = [str(v) for v in boundary["volumes"] if "-boundary.key" in str(v) and str(v) not in keys]
+        assert other_keys == [], domain
 
 
 def test_fuseki_configs_have_no_update_or_read_write_store():
@@ -72,7 +99,9 @@ def test_gateway_forwards_only_to_the_services_and_overwrites_the_cert_header():
     conf = (REPO / "platform/boundary/gateway/nginx.conf").read_text()
 
     assert "ssl_verify_client on" in conf
-    assert conf.count("proxy_set_header X-Client-Cert $ssl_client_escaped_cert") == 2
+    # Every upstream (one per boundary, and discovery) overwrites the client certificate header.
+    assert conf.count("proxy_pass https://") == 6
+    assert conf.count("proxy_set_header X-Client-Cert $ssl_client_escaped_cert") == conf.count("proxy_pass https://")
 
 
 # R2 and R4: the services accept only the gateway's certificate, and no service holds a CA private key.
@@ -93,15 +122,18 @@ def test_boundary_and_discovery_require_a_client_certificate_from_the_internal_c
 
 def test_each_delegation_sidecar_shares_the_namespace_of_the_one_workload_it_serves():
     services = compose()["services"]
-    assert services["boundary-zt"]["network_mode"] == "service:boundary"
     assert services["agent-zt"]["network_mode"] == "service:agent"
-    for sidecar in ("boundary-zt", "agent-zt"):
-        assert "ports" not in services[sidecar] and "networks" not in services[sidecar], sidecar
+    for domain in DOMAINS:
+        sidecar = services[f"boundary-{domain}-zt"]
+        assert sidecar["network_mode"] == f"service:boundary-{domain}", domain
+        assert "ports" not in sidecar and "networks" not in sidecar, domain
+    assert "ports" not in services["agent-zt"] and "networks" not in services["agent-zt"]
 
 
 def test_the_boundary_loopback_listener_is_never_published():
     services = compose()["services"]
-    assert not any("8080" in str(port) for port in services["boundary"].get("ports", []))
+    for name in BOUNDARIES:
+        assert not any("8080" in str(port) for port in services[name].get("ports", [])), name
     assert "ports" not in services["agent"]
 
 
@@ -113,10 +145,13 @@ def test_no_service_mounts_a_ca_private_key():
             assert not str(volume).endswith("ca.key"), name
 
 
-def test_fuseki_is_reachable_only_from_the_boundary_network():
+def test_fuseki_is_reachable_only_from_the_risk_compliance_boundary():
     services = compose()["services"]
     assert services["risk-compliance-fuseki"]["networks"] == ["fuseki-risk"]
-    assert "fuseki-risk" in services["boundary"]["networks"]
+    assert "fuseki-risk" in services["boundary-risk-compliance"]["networks"]
+    for name in BOUNDARIES:
+        if name != "boundary-risk-compliance":
+            assert "fuseki-risk" not in services[name]["networks"], name
     assert "fuseki-risk" not in services["discovery"]["networks"]
     assert compose()["networks"]["fuseki-risk"]["internal"] is True
 

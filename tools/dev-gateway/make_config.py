@@ -1,10 +1,12 @@
 """Dev material for the delegation sidecars (zt-gateway) in docker-compose.
 
-Two sidecars, each with its own signing key:
-  agent-zt     shares the agent's network namespace. The agent's edge mint and token exchange happen on its admin
-               listener, on loopback. It signs tokens for the agent.
-  boundary-zt  shares the boundary's network namespace. It verifies the agent's tokens on its proxy listener and
-               forwards the verified headers and token to the boundary's loopback listener.
+Sidecars, each with its own signing key:
+  agent-zt              shares the agent's network namespace. The agent's edge mint and token exchange happen on its
+                        admin listener, on loopback. It signs tokens for the agent.
+  onboarding-zt         the same role, for the onboarding agent.
+  boundary-<domain>-zt  one per domain boundary (fabric F1). Shares that boundary's network namespace, verifies the
+                        agents' tokens on its proxy listener and forwards the verified token to its own boundary's
+                        loopback listener. Its own key, its own audience (that domain's boundary SPIFFE ID).
 
 Writes tools/dev-gateway/out/ (gitignored). Run after `make trust-keys`, which creates the dev CA and the IdP keys
 this reads. Development only: static keys, bootstrap tokens and a dev IdP. Production uses SPIRE, KMS-held keys and
@@ -33,15 +35,22 @@ IDP_ISSUER = "http://dev-idp:8090"
 AUDIENCE = "data-mesh"
 AGENT = f"spiffe://{TRUST_DOMAIN}/ns/agents/sa/risk-review-agent"
 ONBOARD = f"spiffe://{TRUST_DOMAIN}/ns/agents/sa/onboarding-agent"
-BOUNDARY = f"spiffe://{TRUST_DOMAIN}/ns/boundary/sa/boundary"
 ANALYSTS = ["risk.analyst@chakra.fintech"]
 CUSTOMERS = ["ada@customer.test"]
+
+DOMAINS = ["accounts", "counterparties", "market-data", "risk-compliance", "transactions"]
+
+
+def boundary_spiffe(domain: str) -> str:
+    return f"spiffe://{TRUST_DOMAIN}/ns/{domain}/sa/boundary"
+
 
 SIDECARS = {
     "agent-zt": {"kid": "agent-zt-1", "protected": AGENT},
     "onboarding-zt": {"kid": "onboarding-zt-1", "protected": ONBOARD},
-    "boundary-zt": {"kid": "boundary-zt-1", "protected": BOUNDARY},
 }
+for _domain in DOMAINS:
+    SIDECARS[f"boundary-{_domain}-zt"] = {"kid": f"boundary-{_domain}-zt-1", "protected": boundary_spiffe(_domain)}
 
 
 def gateway_iss(kid: str) -> str:
@@ -65,10 +74,9 @@ def registry() -> dict:
                 "namespace": spiffe.split("/ns/")[1].split("/")[0],
                 "service_account": spiffe.rsplit("/sa/", 1)[1], "max_obo_chain_depth": 2,
                 "allowed_callers": callers, "bootstrap_token": secrets.token_urlsafe(24)}
-    return {"trust_domain": TRUST_DOMAIN,
-            "workloads": [workload("risk-review-agent", AGENT, []),
-                          workload("onboarding-agent", ONBOARD, []),
-                          workload("boundary", BOUNDARY, [AGENT, ONBOARD])]}
+    workloads = [workload("risk-review-agent", AGENT, []), workload("onboarding-agent", ONBOARD, [])]
+    workloads += [workload(f"boundary-{d}", boundary_spiffe(d), [AGENT, ONBOARD]) for d in DOMAINS]
+    return {"trust_domain": TRUST_DOMAIN, "workloads": workloads}
 
 
 def sidecar_config(name: str, cfg: dict, *, admin_port: int, proxy: str, upstream: str, client_auth: str,
@@ -119,18 +127,10 @@ def write(path: Path, data, *, private: bool = False) -> None:
         path.chmod(0o600)
 
 
-def main() -> None:
-    if not IDP_JWKS.exists() or not (CA_OUT / "ca" / "ca.pem").exists():
-        sys.exit("run `make trust-keys` first: it creates the dev CA and the IdP keys")
-    # Start clean, so a rerun cannot leave a stale signing key or registry behind.
-    shutil.rmtree(OUT, ignore_errors=True)
-
-    keys = {}
-    for name, cfg in SIDECARS.items():
-        keys[name] = signing_key(cfg["kid"])
-    public = {name: {"keys": [keys[name][1]]} for name in SIDECARS}
-    reg = registry()
-    capability = {
+def capability() -> dict:
+    """What an agent or a customer may call through a boundary's sidecar. The sidecar is one of two gates (the other is
+    the boundary, which refuses any product outside its own domain)."""
+    return {
         "default": "deny",
         "rules": [
             {"method": method, "path": path, "users": ANALYSTS, "workloads": [AGENT]}
@@ -141,6 +141,18 @@ def main() -> None:
             {"method": "POST", "path": "/products/*/writes", "users": CUSTOMERS, "workloads": [ONBOARD]},
         ],
     }
+
+
+def main() -> None:
+    if not IDP_JWKS.exists() or not (CA_OUT / "ca" / "ca.pem").exists():
+        sys.exit("run `make trust-keys` first: it creates the dev CA and the IdP keys")
+    # Start clean, so a rerun cannot leave a stale signing key or registry behind.
+    shutil.rmtree(OUT, ignore_errors=True)
+
+    keys = {name: signing_key(cfg["kid"]) for name, cfg in SIDECARS.items()}
+    public = {name: {"keys": [keys[name][1]]} for name in SIDECARS}
+    reg = registry()
+    cap = capability()
 
     # The onboarding sidecar: the same role as agent-zt, for the onboarding agent (the customer-intake path).
     onboard_dir = OUT / "onboarding-zt"
@@ -164,27 +176,27 @@ def main() -> None:
         upstream="http://127.0.0.1:9", client_auth="required",
         trusted=[gateway_iss("agent-zt-1")], extra={"gateway_id": AGENT}))
 
-    # boundary-zt: verifies the agent's tokens (its own key and the agent's public key), serves the agent over mTLS,
-    # forwards the verified token to the boundary's loopback listener, and enforces the capability policy.
-    bz_dir = OUT / "boundary-zt"
-    write(bz_dir / "signing.pem", keys["boundary-zt"][0], private=True)
-    write(bz_dir / "jwks.json", {"keys": [keys["boundary-zt"][1], keys["agent-zt"][1], keys["onboarding-zt"][1]]})
-    write(bz_dir / "registry.yaml", reg)
-    write(bz_dir / "capability.yaml", capability)
-    copy_ca(bz_dir, "boundary-zt")
-    write(bz_dir / "gateway.yaml", sidecar_config(
-        "boundary-zt", SIDECARS["boundary-zt"], admin_port=6445, proxy="0.0.0.0:8444",
-        upstream="http://127.0.0.1:8080", client_auth="required",
-        trusted=[gateway_iss("agent-zt-1"), gateway_iss("onboarding-zt-1")],
-        extra={"capability_policy_path": "/config/capability.yaml", "jti_cache_enabled": True,
-               "forward_verified_token": True}))
-
-    # The boundary's own check of the forwarded token: the gateways it trusts, with their public keys.
-    write(OUT / "boundary" / "gateways.json", {"gateways": [
-        {"issuer": gateway_iss("agent-zt-1"), "jwks": public["agent-zt"]},
-        {"issuer": gateway_iss("onboarding-zt-1"), "jwks": public["onboarding-zt"]},
-        {"issuer": gateway_iss("boundary-zt-1"), "jwks": public["boundary-zt"]},
-    ]})
+    # One boundary sidecar per domain. Each verifies the agents' tokens (its own key, and the agents' public keys),
+    # serves the agents over mTLS, forwards the verified token to its own boundary's loopback listener, and enforces the
+    # capability policy. Its trust for forwarded tokens is only the gateways that may call a boundary.
+    gateways = [{"issuer": gateway_iss("agent-zt-1"), "jwks": public["agent-zt"]},
+                {"issuer": gateway_iss("onboarding-zt-1"), "jwks": public["onboarding-zt"]}]
+    for domain in DOMAINS:
+        name = f"boundary-{domain}-zt"
+        bz_dir = OUT / name
+        write(bz_dir / "signing.pem", keys[name][0], private=True)
+        write(bz_dir / "jwks.json", {"keys": [keys[name][1], keys["agent-zt"][1], keys["onboarding-zt"][1]]})
+        write(bz_dir / "registry.yaml", reg)
+        write(bz_dir / "capability.yaml", cap)
+        copy_ca(bz_dir, name)
+        write(bz_dir / "gateway.yaml", sidecar_config(
+            name, SIDECARS[name], admin_port=6445, proxy="0.0.0.0:8444",
+            upstream="http://127.0.0.1:8080", client_auth="required",
+            trusted=[gateway_iss("agent-zt-1"), gateway_iss("onboarding-zt-1")],
+            extra={"capability_policy_path": "/config/capability.yaml", "jti_cache_enabled": True,
+                   "forward_verified_token": True}))
+        # The boundary's own check of the forwarded token: the gateways it trusts, with their public keys.
+        write(OUT / f"boundary-{domain}" / "gateways.json", {"gateways": gateways})
 
     # The agent's client certificate, for its admin and proxy calls.
     agent_certs = OUT / "agent"

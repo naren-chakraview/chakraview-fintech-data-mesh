@@ -32,6 +32,11 @@ COLUMNS = ["customer_iri", "legal_name", "ssn", "address"]
 SUMMARY_COLUMNS = ["summary_id", "day", "risk_band", "stale_count", "customer_label"]
 
 
+def customer_headers(stack, **kwargs) -> dict:
+    """A delegated call for the customer's own intake: the token's audience is the accounts boundary (one per domain)."""
+    return stack.delegated_headers(CUSTOMER, ["customer"], [ONBOARD], domain="accounts", **kwargs)
+
+
 def line(caller: str, kind: str, classification: str, outcome: str, accepted_by: str) -> None:
     short = "policy:" + accepted_by.split(":", 1)[1][:12] if accepted_by.startswith("policy:") else accepted_by
     print(f"  {caller:<24} {kind:<9} {classification:<12} {outcome:<30} accepted_by={short}")
@@ -56,7 +61,7 @@ def main() -> None:
         grant(stack, CUSTOMER, ONBOARD, INTAKE, COLUMNS)
         intake = [{"customer_iri": mint_customer_iri(CUSTOMER, KYC), "legal_name": "Ada Lovelace",
                    "ssn": "123-45-6789", "address": "1 Analytical Way, London"}]
-        r = write(stack, INTAKE, intake, stack.delegated_headers(CUSTOMER, ["customer"], [ONBOARD],
+        r = write(stack, INTAKE, intake, customer_headers(stack,
                                                                  attributes={"kyc_id": KYC}))
         assert r.status_code == 201, r.text
         line("onboarding agent", "captured", "pii", r.json()["outcome"], r.json()["accepted_by"])
@@ -114,13 +119,13 @@ def main() -> None:
         grant(stack, CUSTOMER, ONBOARD, INTAKE, ["customer_iri"], "intake-check")
         grant(stack, CUSTOMER, ONBOARD, INTAKE, COLUMNS, "propose")
         read = stack.boundary().get(f"/products/{INTAKE}/rows?columns=customer_iri&purpose=intake-check",
-                                    headers=stack.delegated_headers(CUSTOMER, ["customer"], [ONBOARD],
+                                    headers=customer_headers(stack,
                                                                     attributes={"kyc_id": KYC}))
         assert read.status_code == 200, read.text
         cited = read.json()["snapshot_sha256"]
         canonical = [{"customer_iri": intake[0]["customer_iri"], "legal_name": "Ada Lovelace",
                       "ssn": "123-45-6789", "address": CANONICAL_ADDRESS}]
-        agent_headers = stack.delegated_headers(CUSTOMER, ["customer"], [ONBOARD], attributes={"kyc_id": KYC})
+        agent_headers = customer_headers(stack, attributes={"kyc_id": KYC})
         derived_write = stack.boundary().post(f"/products/{INTAKE}/writes",
                                               json={"rows": canonical, "derived_from": [cited], "kind": "derived"},
                                               headers=agent_headers)
@@ -129,7 +134,7 @@ def main() -> None:
 
         proposal = stack.boundary().post(f"/products/{INTAKE}/consent-proposals",
                                          json={"rows": canonical, "derived_from": [cited]},
-                                         headers=stack.delegated_headers(CUSTOMER, ["customer"], [ONBOARD],
+                                         headers=customer_headers(stack,
                                                                          attributes={"kyc_id": KYC}))
         assert proposal.status_code == 201, proposal.text
         pid = proposal.json()["id"]
@@ -138,7 +143,7 @@ def main() -> None:
         show("  proposed", proposal.json()["proposed"]["address"])
 
         agent_accepts = stack.boundary().post(f"/products/{INTAKE}/consent-proposals/{pid}/accept",
-                                              headers=stack.delegated_headers(CUSTOMER, ["customer"], [ONBOARD],
+                                              headers=customer_headers(stack,
                                                                               attributes={"kyc_id": KYC}))
         assert agent_accepts.status_code == 403, agent_accepts.text
         line("the agent, for her", "accept", "pii", "refused: 403", "-")
@@ -166,7 +171,7 @@ def main() -> None:
         assert predicate["accepted_by"] == CUSTOMER and predicate["consent"] == "subject"
 
         # The risk agent's derived write naming several customers' personal data stays refused.
-        risk = stack.delegated_headers(ANALYST, ANALYST_ROLES, [AGENT])
+        risk = stack.delegated_headers(ANALYST, ANALYST_ROLES, [AGENT], domain="accounts")
         several = [{"customer_iri": intake[0]["customer_iri"], "legal_name": "Ada Lovelace", "ssn": "123-45-6789",
                     "address": "x"},
                    {"customer_iri": mint_customer_iri(OTHER_CUSTOMER, OTHER_KYC), "legal_name": "Grace Hopper",

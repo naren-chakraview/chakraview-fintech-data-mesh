@@ -35,7 +35,8 @@ def record(address, customer_iri=IRI):
 
 
 def agent(stack, customer=CUSTOMER, kyc=KYC):
-    return stack.delegated_headers(customer, ["customer"], [ONBOARD], attributes={"kyc_id": kyc})
+    return stack.delegated_headers(customer, ["customer"], [ONBOARD], attributes={"kyc_id": kyc},
+                                   domain="accounts")
 
 
 def customer_token(stack, email=CUSTOMER, kyc=KYC):
@@ -233,7 +234,7 @@ def test_an_expired_consent_proposal_changes_nothing(stack):
 
 def test_derived_personal_values_for_several_customers_are_still_refused(stack):
     digest = setup_customer(stack)
-    risk = stack.delegated_headers(ANALYST, ["risk_analyst"], [WORKLOADS["risk-producer"]])
+    risk = stack.delegated_headers(ANALYST, ["risk_analyst"], [WORKLOADS["risk-producer"]], domain="accounts")
     rows = [record(CANONICAL), record("2 Other Street", customer_iri=OTHER_IRI)]
 
     r = write(stack, rows, risk, derived=[digest], kind="derived")
@@ -262,9 +263,11 @@ def test_an_agent_for_another_customer_cannot_propose_a_change_to_this_record(st
     grant(stack, OTHER, ONBOARD, ["customer_iri"], "intake-check")
     grace_read = stack.boundary().get(f"/products/{INTAKE}/rows?columns=customer_iri&purpose=intake-check",
                                       headers=stack.delegated_headers(OTHER, ["customer"], [ONBOARD],
-                                                                      attributes={"kyc_id": OTHER_KYC}))
+                                                                      attributes={"kyc_id": OTHER_KYC},
+                                                                      domain="accounts"))
     assert grace_read.status_code == 200, grace_read.text
-    grace = stack.delegated_headers(OTHER, ["customer"], [ONBOARD], attributes={"kyc_id": OTHER_KYC})
+    grace = stack.delegated_headers(OTHER, ["customer"], [ONBOARD], attributes={"kyc_id": OTHER_KYC},
+                                    domain="accounts")
 
     r = stack.boundary().post(f"/products/{INTAKE}/consent-proposals",
                               json={"rows": [record(CANONICAL)], "derived_from": [grace_read.json()["snapshot_sha256"]]},
