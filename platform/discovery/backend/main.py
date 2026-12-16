@@ -1,3 +1,7 @@
+# fabric-before: the pre-fabric discovery portal. Agent discovery now goes through the fabric's catalog
+# (platform/fabric/catalog_app.py), which answers from the verified governance bundle and routes each product to its
+# owning boundary. This portal is kept for the human portal and the fabric-before demos. Its access requests and grants
+# are not fabric decisions, and it does not verify the bundle.
 import os
 from datetime import datetime, timedelta
 from pathlib import Path
