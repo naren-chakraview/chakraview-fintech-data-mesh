@@ -1,4 +1,4 @@
-.PHONY: help install test lint format clean docker-up docker-down policy-test trust-keys trust-test trust-demo trust-smoke agent-test agent-demo agent-up agent-grants agent-run agent-check onboarding-check
+.PHONY: help install test lint format clean docker-up docker-down policy-test trust-keys trust-test trust-demo trust-smoke agent-test agent-demo agent-up agent-grants agent-run agent-check onboarding-check fabric-sign fabric-publish fabric-test fabric-demo
 
 help:
 	@echo "Available commands:"
@@ -16,6 +16,7 @@ help:
 	@echo "  make trust-demo     Run the before/after trust demos (needs Docker for the side-door demo)"
 	@echo "  make trust-smoke    Smoke-test the running stack through the mTLS gateway (run docker compose up first)"
 	@echo "  make agent-test     Delegation and governed-write tests (needs the opa binary; run make policy-test too)"
+	@echo "  make fabric-demo    The seven fabric demos (run make trust-keys and make fabric-sign first)"
 	@echo "  make agent-demo     Before and after demos for agents as governed participants (needs the opa binary)"
 	@echo "  make agent-up       Start the compose stack for the agent path (needs make trust-keys and a .env)"
 	@echo "  make agent-grants   DEV ONLY: create the agent's read and propose grants (the approval stand-in)"
@@ -74,6 +75,14 @@ agent-test:
 
 agent-demo:
 	for d in examples/agent-gaps/demo_*.py; do python3 $$d || exit 1; done
+
+# Fabric control plane (F1 to F7): the unit tests for the bundle, the gate, evidence and the catalog.
+fabric-test:
+	python3 -m pytest tests/unit/test_fabric_bundle.py tests/unit/test_signed_policy.py tests/unit/test_fabric_gate.py tests/unit/test_fabric_evidence.py tests/unit/test_fabric_catalog.py -q -p no:cacheprovider
+
+# Seven demos, the fabric's before and after (run in CI). Needs make trust-keys and make fabric-sign first.
+fabric-demo:
+	for d in examples/fabric-gaps/demo_*.py; do python3 $$d || exit 1; done
 
 DOMAINS := accounts counterparties market-data risk-compliance transactions
 DOMAIN_SERVICES := $(foreach d,$(DOMAINS),opa-$(d) boundary-$(d) boundary-$(d)-zt)
