@@ -1,7 +1,8 @@
 """Signed policy packages (fabric F3): each domain signs its own policy, and the platform signs the guardrails.
 
 A package lists, by bundle path, every file under its prefix with a sha256 and size: for a domain, its Rego files and
-its contracts.json (the policy-relevant product fields: write kind, subject consent, access policy). The domain's
+its contracts.json (the policy-relevant product fields: write kind and mode, subject consent, access policy, the agents
+allowed to act on the product, the agent write tiers and the column classifications). The domain's
 Ed25519 key signs the manifest. A verifier takes the public keys from pinned anchors (read-only config on the
 boundary), never from the bundle, so the fabric cannot swap a domain's key. A file under the prefix that the package
 does not list is refused, so the fabric cannot add a rule either.
@@ -42,16 +43,44 @@ def canonical(data: dict) -> bytes:
     return json.dumps(data, sort_keys=True, separators=(",", ":")).encode() + b"\n"
 
 
+def policy_fields(product: dict) -> dict:
+    """The policy-relevant fields of one product, as the domain signs them (the contract's entry for the product).
+
+    `allow_agents` (the SPIFFE IDs that may act for a person on this product) and `agent_writes` (whether an agent may
+    propose, and which columns it may write directly) must be stated in the YAML: a missing value is refused, not
+    defaulted, so the signed contract always says what the domain decided. `classifications` are the per-column
+    classes from access_policy.columns.
+    """
+    name = product.get("name", "?")
+    access = product.get("access_policy") or {}
+    for key in ("allow_agents", "agent_writes"):
+        if key not in product:
+            raise PackageError(f"{name}: the product YAML does not state {key}")
+    allow_agents = product["allow_agents"]
+    agent_writes = product["agent_writes"]
+    if not isinstance(allow_agents, list) or not all(isinstance(a, str) for a in allow_agents):
+        raise PackageError(f"{name}: allow_agents must be a list of SPIFFE IDs")
+    if (not isinstance(agent_writes, dict) or set(agent_writes) != {"propose", "direct_columns"}
+            or not isinstance(agent_writes["propose"], bool) or not isinstance(agent_writes["direct_columns"], list)):
+        raise PackageError(f"{name}: agent_writes must be {{propose: bool, direct_columns: [column, ...]}}")
+    return {
+        "write_kind": product.get("write_kind"),
+        "write_mode": product.get("write_mode"),
+        "subject_consent": product.get("subject_consent"),
+        "access_policy": access,
+        "allow_agents": sorted(allow_agents),
+        "agent_writes": {"propose": agent_writes["propose"],
+                         "direct_columns": sorted(agent_writes["direct_columns"])},
+        "classifications": {column["name"]: column.get("classification") for column in access.get("columns") or []},
+    }
+
+
 def contracts(repo: Path, domain: str) -> bytes:
     """The policy-relevant fields of each product in a domain, as canonical JSON. Derived from the data-product YAML."""
     products = {}
     for path in sorted((Path(repo) / "domains" / domain / "data-products").glob("*.yaml")):
         product = yaml.safe_load(path.read_text())
-        products[product["name"]] = {
-            "write_kind": product.get("write_kind"),
-            "subject_consent": product.get("subject_consent"),
-            "access_policy": product.get("access_policy"),
-        }
+        products[product["name"]] = policy_fields(product)
     return canonical({"domain": domain, "products": products})
 
 
