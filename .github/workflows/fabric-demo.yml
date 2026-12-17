@@ -1,0 +1,35 @@
+name: fabric-demo
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  fabric-demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install OPA 1.0.0
+        uses: open-policy-agent/setup-opa@v2
+        with:
+          version: 1.0.0
+
+      - name: Install trust dependencies
+        run: pip install -r requirements-trust.txt
+
+      - name: Create dev keys, CA, fabric key and signed fixture attestations
+        run: make trust-keys
+
+      - name: Sign the platform and domain policy packages
+        run: make fabric-sign
+
+      - name: Fabric unit tests
+        run: make fabric-test
+
+      - name: The seven fabric demos (before and after)
+        run: make fabric-demo

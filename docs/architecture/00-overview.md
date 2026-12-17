@@ -200,6 +200,32 @@ mask_pii {
 
 **Result**: Compliance rules are testable, versionable, and decoupled from application code.
 
+#### The fabric control plane
+
+Federated governance is enforced per domain, and the fabric holds the shared parts. Each domain runs its own boundary, with
+its own OPA, delegation sidecar, SPIFFE identity and signing key. A boundary serves only its own domain's products.
+
+```
+ control plane (fabric)                       data plane (one boundary per domain)
+ ─────────────────────────────                ─────────────────────────────────────────────
+ publishes signed governance bundle  ──pull──▶ accounts boundary      + its OPA + sidecar
+   guardrails, ontology, trust,               counterparties boundary + its OPA + sidecar
+   catalog, each domain's signed policy       market-data boundary    + its OPA + sidecar
+ indexes verified evidence (no rows)  ◀─outbox risk-compliance boundary + its OPA + sidecar
+ holds no data-signing key                    transactions boundary   + its OPA + sidecar
+```
+
+In compose, each domain has its own `boundary-<domain>`, `opa-<domain>` and `boundary-<domain>-zt` containers, and nginx
+sends each product path to its owning boundary. The fabric is one service that every boundary pulls from.
+
+The fabric (`platform/fabric/`) publishes a governance bundle: platform guardrails, the core ontology, the identity
+parameters, the trust configuration (public keys only), the agent registry, each domain's policy, and the catalog. The
+bundle is signed by the fabric key. Each domain signs its own policy package, and the platform signs the guardrails, so
+the fabric cannot change a domain's rule. A boundary verifies the bundle against pinned anchors when it starts and on
+each pull, refuses a tampered or rolled-back bundle, and keeps enforcing if the fabric goes away. Evidence flows to the fabric as a
+hash-chained log with signed checkpoints, so an edited record is detectable. The full account is in
+[the fabric case study](../case-study/fintech-governance/fabric.md).
+
 ### 6. Data Products: Formal Contracts
 
 Each domain publishes a data product YAML specifying the contract:
@@ -252,9 +278,14 @@ retention_policy:
 
 **Result**: Consumers know upfront: freshness, retention, masking, quality guarantees.
 
-### 7. Discovery Portal: Self-Service
+### 7. Discovery: Through the Fabric
 
-FastAPI service enables self-service access:
+Agents discover products through the fabric's catalog, which answers from the verified governance bundle. For each
+product it names the owning boundary, the read path, the purpose required, the access facts and the write tier. The
+agent then calls that boundary with its own delegated token. The fabric serves no rows and proxies no data call.
+Inferred metadata can order results and never decides routing or access.
+
+The original discovery portal (`platform/discovery/backend`, tagged `fabric-before`) still runs for the human portal:
 
 ```
 GET /api/products?query=fraud
@@ -346,11 +377,15 @@ Day 3:
 | **OPA for governance** | Policy-as-code, decoupled | Learning curve |
 | **Spark Structured Streaming** | Exactly-once, fault-tolerant | Micro-batch latency (5-10 min) |
 | **Data products** | Clear contracts, self-service | Schema versioning discipline |
+| **One boundary per domain** | A domain's failure, key or policy stays in its domain | More services to run (one boundary, OPA and sidecar per domain) |
+| **Signed governance bundle** | Each boundary verifies what it enforces, and keeps enforcing when the fabric is down | A bundle takes effect on restart; the fabric's key is a high-value secret |
+| **Evidence as a hash-chained log** | Edited or truncated evidence is detectable | Checkpoints must be stored where the log's writer cannot edit them |
 
 ---
 
 ## Next: Explore Components
 
+- **[The fabric](../case-study/fintech-governance/fabric.md)**: one boundary per domain, a signed bundle, and evidence that cannot be forged
 - **[Iceberg Design](iceberg-design.md)** — How schema evolution, ACID, and time-travel work
 - **[Real-Time vs Analytics](real-time-vs-analytics.md)** — Trade-offs between hot and cold paths
 - **[Domain Walkthroughs](../domains/transactions.md)** — Deep dive into a domain

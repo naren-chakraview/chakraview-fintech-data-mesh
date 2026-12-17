@@ -236,6 +236,7 @@ async def read_aggregate(services: Services, caller: Caller, product_id: str, gr
     product, grant = await authorize(services, caller, product_id, "aggregate", [group_by], purpose)
     minimum = int(product.get("access_policy", {}).get("aggregate_min_group", DEFAULT_MIN_GROUP))
     counts = Counter(str(row[group_by]) for row in services.reader.read(product_id, [group_by]))
+    snapshot_sha256 = hashlib.sha256(services.reader.snapshot(product_id)).hexdigest()
     groups = [{"value": value, "count": count} for value, count in sorted(counts.items()) if count >= minimum]
     suppressed = sum(1 for count in counts.values() if count < minimum)
     await services.audit({
@@ -249,6 +250,7 @@ async def read_aggregate(services: Services, caller: Caller, product_id: str, gr
         "group_by": group_by,
         "min_group_size": minimum,
         "suppressed_groups": suppressed,
+        "snapshot_sha256": snapshot_sha256,
         "grant_id": grant.id if grant else None,
         "policy_revisions": services.revisions,
         "timestamp": services.clock().isoformat(),

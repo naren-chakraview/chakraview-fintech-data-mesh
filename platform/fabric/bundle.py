@@ -16,6 +16,7 @@ from typing import Dict, Optional
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from .catalog import build_catalog
 from .packages import DEFAULT_PACKAGES, load_package_files, policy_files
 
 DOMAINS = ["accounts", "counterparties", "market-data", "risk-compliance", "transactions"]
@@ -64,6 +65,7 @@ def collect(repo: Path) -> Dict[str, bytes]:
         files[f"trust/{path.name}"] = path.read_bytes()
 
     files["delegation/agents.json"] = (FABRIC_DIR / "config/agents.json").read_bytes()
+    files["catalog/products.json"] = (json.dumps(build_catalog(repo), sort_keys=True, indent=2) + "\n").encode()
     # The gateways boundaries accept delegated tokens from, with their public keys (make trust-keys writes it).
     gateways = repo / "tools/dev-gateway/out/gateways.json"
     if not gateways.exists():

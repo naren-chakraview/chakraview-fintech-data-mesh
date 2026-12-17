@@ -24,6 +24,8 @@ from shared.identity import Principal
 from delegation import DelegationError, GatewayTrust, JtiCache, load_gateway_trusts, verify_forwarded
 from proposals.payload import PayloadError
 from proposals.writer import GovernedWriter, ProposalConflict, ProposalNotFound
+from fabric.gate import FabricGate, max_staleness_from_env, pull_interval_from_env
+from fabric.outbox import Outbox
 
 from . import consent
 from . import direct_writes
@@ -62,6 +64,11 @@ class Settings:
     boundary_spiffe_id: str
     loopback_port: int
     opa: OpaUrls = field(default_factory=OpaUrls.from_env)
+    # The governance bundle this boundary admits at startup (fabric F4). None only in tests that build the app directly;
+    # the container entrypoint (get_app) refuses to start without it.
+    fabric: Optional["FabricPaths"] = None
+    # Where this boundary ships every audit record it writes (fabric F5): one hash-chained JSONL file for the domain.
+    outbox_dir: Optional[Path] = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -88,6 +95,33 @@ class Settings:
             boundary_spiffe_id=os.getenv("BOUNDARY_SPIFFE_ID", boundary_spiffe_id(domain)),
             loopback_port=int(os.getenv("LOOPBACK_PORT", "8080")),
             opa=OpaUrls.from_env(),
+            fabric=FabricPaths.from_env(),
+            outbox_dir=Path(os.environ["FABRIC_OUTBOX_DIR"]) if os.getenv("FABRIC_OUTBOX_DIR") else None,
+        )
+
+
+@dataclass(frozen=True)
+class FabricPaths:
+    bundle_dir: Path
+    anchors_dir: Path
+    state_dir: Path
+    status_dir: Optional[Path] = None  # shared by the boundaries; the fabric's drift report reads it (F4-5)
+    pull_interval_seconds: float = 60.0
+    max_staleness_seconds: Optional[float] = None  # off unless set (F4-3)
+
+    @classmethod
+    def from_env(cls) -> Optional["FabricPaths"]:
+        bundle = os.getenv("FABRIC_BUNDLE_DIR")
+        if not bundle:
+            return None
+        status = os.getenv("FABRIC_STATUS_DIR")
+        return cls(
+            bundle_dir=Path(bundle),
+            anchors_dir=Path(os.getenv("FABRIC_ANCHORS_DIR", "/fabric/anchors")),
+            state_dir=Path(os.getenv("FABRIC_STATE_DIR", "/state/fabric")),
+            status_dir=Path(status) if status else None,
+            pull_interval_seconds=pull_interval_from_env(),
+            max_staleness_seconds=max_staleness_from_env(),
         )
 
 
@@ -158,6 +192,15 @@ def build_direct_writers(settings: Settings, clock, products: dict) -> dict:
     return writers
 
 
+def stamp_revisions(record: dict, base_revisions: dict, admitted) -> dict:
+    """Every audit record names the bundle revision this boundary runs (fabric F4), read once here, and the domain
+    policy revision that decided it. The bundle identity is read at write time, so it is the bundle that enforced."""
+    revisions = dict(record.get("policy_revisions") or base_revisions)
+    if admitted is not None:
+        revisions["fabric_bundle"] = admitted.identity()
+    return {**record, "policy_revisions": revisions}
+
+
 def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
                decide_fn=None, audit=elasticsearch_write_audit,
                clock=utc_now, sparql_transport=None, jwks_fetch=None,
@@ -165,6 +208,14 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
                writers: Optional[dict] = None, limits: Optional[governed.Limits] = None) -> FastAPI:
     # One boundary, one domain: the products of every other domain are not loaded here at all.
     products = {pid: p for pid, p in load_products(settings.domains_dir).items() if p["domain"] == settings.domain}
+    gate = None
+    if settings.fabric is not None:
+        gate = FabricGate(bundle_dir=settings.fabric.bundle_dir, anchors_dir=settings.fabric.anchors_dir,
+                          state_dir=settings.fabric.state_dir, domain=settings.domain,
+                          policy_root=settings.policy_root, status_dir=settings.fabric.status_dir,
+                          max_staleness_seconds=settings.fabric.max_staleness_seconds)
+        gate.admit()  # raises BundleRefused: the boundary does not start with a bundle it cannot verify
+    outbox = Outbox(settings.outbox_dir, settings.domain) if settings.outbox_dir is not None else None
     if decide_fn is None:
         decide_fn = partial(decide, url=settings.opa.decision)
     if gateway_trusts is None:
@@ -187,8 +238,12 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
             grants = PostgresGrantStore()
 
     async def audited(record: dict) -> None:
-        # The boundary's own ledger learns a read only after its audit record is durably written.
+        # The boundary's own ledger learns a read only after its audit record is durably written, and the outbox
+        # gets the same record after the audit store has it (fabric F5).
+        record = stamp_revisions(record, services.revisions, gate.admitted if gate is not None else None)
         await audit(record)
+        if outbox is not None:
+            outbox.append(record)
         ledger.observe(record)
 
     services = Services(
@@ -219,6 +274,15 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
     app = FastAPI(title="Data Boundary", version="1.0.0")
     app.state.services = services
     app.state.verifier = verifier
+    app.state.fabric_gate = gate
+    app.state.fabric_pull_interval = settings.fabric.pull_interval_seconds if settings.fabric else None
+
+    def require_fresh() -> None:
+        # Fail closed (F4-3): with a max staleness set and the last confirmed bundle older than it, no data is read.
+        # This dependency runs before authentication, so a stale boundary answers the same way to every caller.
+        if gate is not None and gate.is_stale(clock()):
+            raise HTTPException(status_code=503, detail="governance bundle is stale: the fabric has not confirmed it "
+                                                        "within the limit; no data returned")
 
     def _on_loopback(request: Request) -> bool:
         server = request.scope.get("server")
@@ -301,6 +365,14 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
     async def health():
         return {"status": "healthy", "products_loaded": len(products)}
 
+    @app.get("/fabric/status")
+    async def fabric_status():
+        # What this boundary enforces, and the drift from what the fabric publishes. Internal only: nginx does not
+        # route this path.
+        if gate is None:
+            return {"enforcing": None, "published": None, "drift": ["no governance bundle configured"]}
+        return gate.status()
+
     @app.post("/products/{product_id}/proposals", status_code=201)
     async def post_proposal(product_id: str, body: ProposalBody, caller: Caller = Depends(get_caller)):
         target = _writer_for(product_id)
@@ -375,6 +447,7 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
     @app.get("/products/{product_id}/rows")
     async def get_rows(
         product_id: str,
+        _fresh: None = Depends(require_fresh),
         caller: Caller = Depends(get_caller),
         columns: str = Query(..., description="comma-separated column names"),
         purpose: str = Query(""),
@@ -392,6 +465,7 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
     @app.get("/products/{product_id}/aggregates")
     async def get_aggregates(
         product_id: str,
+        _fresh: None = Depends(require_fresh),
         caller: Caller = Depends(get_caller),
         group_by: str = Query(..., description="one public column"),
         purpose: str = Query(""),
@@ -409,6 +483,7 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
     async def post_sparql(
         product_id: str,
         body: ReadBody,
+        _fresh: None = Depends(require_fresh),
         caller: Caller = Depends(get_caller),
         purpose: str = Query(""),
     ):
@@ -424,6 +499,31 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
     return app
 
 
+def create_admin_app(gate: Optional[FabricGate]) -> FastAPI:
+    """The admin listener's app (F4-4): status and health only. It serves no data route, so the admin port cannot
+    read rows even if it were reached. serve.py binds it to 127.0.0.1 and nothing publishes it."""
+    admin = FastAPI(title="Data Boundary admin", version="1.0.0")
+
+    @admin.get("/health")
+    async def health():
+        return {"status": "healthy"}
+
+    @admin.get("/fabric/status")
+    async def fabric_status():
+        if gate is None:
+            return {"enforcing": None, "published": None, "drift": ["no governance bundle configured"]}
+        return gate.status()
+
+    return admin
+
+
 def get_app() -> FastAPI:
     """Application factory for `uvicorn --factory boundary.main:get_app --app-dir platform`."""
-    return create_app(Settings.from_env())
+    settings = Settings.from_env()
+    if settings.fabric is None:
+        # Fail closed: a boundary does not start without a governance bundle to admit (fabric F4).
+        raise RuntimeError("FABRIC_BUNDLE_DIR is required: a boundary starts only with a verified governance bundle")
+    if settings.outbox_dir is None:
+        # Every audit record is shipped to the outbox (fabric F5); a boundary that cannot ship does not start.
+        raise RuntimeError("FABRIC_OUTBOX_DIR is required: a boundary ships every audit record to its outbox")
+    return create_app(settings)

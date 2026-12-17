@@ -13,6 +13,11 @@ write_key: summary_id
 write_mode: upsert
 producers: []
 
+# Agents: the risk-review agent writes the internal columns directly (score-freshness-summary.rego agent_write_columns).
+# customer_label (personal) is never agent-written, and no proposal is allowed.
+allow_agents: ["spiffe://chakracommerce.com/ns/agents/sa/risk-review-agent"]
+agent_writes: {propose: false, direct_columns: [summary_id, day, risk_band, stale_count]}
+
 access_policy:
   default: deny
   approval_required: false

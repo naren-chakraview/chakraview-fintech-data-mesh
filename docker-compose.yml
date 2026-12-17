@@ -118,8 +118,8 @@ services:
     command: ["run", "--server", "--addr=0.0.0.0:8181", "/policies/platform", "/policies/domains/accounts"]
     networks: [internal]
     volumes:
-      - ./platform/governance/opa-policies:/policies/platform:ro
-      - ./domains/accounts/policy:/policies/domains/accounts:ro
+      - ./platform/fabric/out/files/guardrails:/policies/platform:ro
+      - ./platform/fabric/out/files/domains/accounts/policy:/policies/domains/accounts:ro
 
   # OPA for the counterparties boundary only (fabric F1). It loads the platform guardrails and this domain's policy, nothing else.
   opa-counterparties:
@@ -128,8 +128,8 @@ services:
     command: ["run", "--server", "--addr=0.0.0.0:8181", "/policies/platform", "/policies/domains/counterparties"]
     networks: [internal]
     volumes:
-      - ./platform/governance/opa-policies:/policies/platform:ro
-      - ./domains/counterparties/policy:/policies/domains/counterparties:ro
+      - ./platform/fabric/out/files/guardrails:/policies/platform:ro
+      - ./platform/fabric/out/files/domains/counterparties/policy:/policies/domains/counterparties:ro
 
   # OPA for the market-data boundary only (fabric F1). It loads the platform guardrails and this domain's policy, nothing else.
   opa-market-data:
@@ -138,8 +138,8 @@ services:
     command: ["run", "--server", "--addr=0.0.0.0:8181", "/policies/platform", "/policies/domains/market-data"]
     networks: [internal]
     volumes:
-      - ./platform/governance/opa-policies:/policies/platform:ro
-      - ./domains/market-data/policy:/policies/domains/market-data:ro
+      - ./platform/fabric/out/files/guardrails:/policies/platform:ro
+      - ./platform/fabric/out/files/domains/market-data/policy:/policies/domains/market-data:ro
 
   # OPA for the risk-compliance boundary only (fabric F1). It loads the platform guardrails and this domain's policy, nothing else.
   opa-risk-compliance:
@@ -148,8 +148,8 @@ services:
     command: ["run", "--server", "--addr=0.0.0.0:8181", "/policies/platform", "/policies/domains/risk-compliance"]
     networks: [internal]
     volumes:
-      - ./platform/governance/opa-policies:/policies/platform:ro
-      - ./domains/risk-compliance/policy:/policies/domains/risk-compliance:ro
+      - ./platform/fabric/out/files/guardrails:/policies/platform:ro
+      - ./platform/fabric/out/files/domains/risk-compliance/policy:/policies/domains/risk-compliance:ro
 
   # OPA for the transactions boundary only (fabric F1). It loads the platform guardrails and this domain's policy, nothing else.
   opa-transactions:
@@ -158,8 +158,8 @@ services:
     command: ["run", "--server", "--addr=0.0.0.0:8181", "/policies/platform", "/policies/domains/transactions"]
     networks: [internal]
     volumes:
-      - ./platform/governance/opa-policies:/policies/platform:ro
-      - ./domains/transactions/policy:/policies/domains/transactions:ro
+      - ./platform/fabric/out/files/guardrails:/policies/platform:ro
+      - ./platform/fabric/out/files/domains/transactions/policy:/policies/domains/transactions:ro
 
   # Elasticsearch (audit logs). Internal only.
   elasticsearch:
@@ -227,6 +227,15 @@ services:
       POSTGRES_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/iceberg
       FUSEKI_ENDPOINTS: '{}'
       DOMAINS_DIR: /app/domains
+      FABRIC_BUNDLE_DIR: /fabric/bundle
+      FABRIC_ANCHORS_DIR: /fabric/anchors
+      FABRIC_STATE_DIR: /state/fabric
+      # Pull the bundle every 60 seconds; keep enforcing through an outage (fabric F4). Admin listener: loopback only.
+      FABRIC_PULL_INTERVAL_SECONDS: "60"
+      FABRIC_STATUS_DIR: /fabric/status
+      ADMIN_PORT: "9100"
+      # Every audit record is also appended to this boundary's own hash-chained outbox (fabric F5).
+      FABRIC_OUTBOX_DIR: /outbox
       POLICY_ROOT: /app
       LINEAGE_DIR: /app/platform/lineage/attestations
       LINEAGE_TRUST_DIR: /app/platform/lineage/trust-config
@@ -245,6 +254,14 @@ services:
       - ./platform/lineage/keys/accounts-boundary.key:/run/secrets/accounts-boundary.key:ro
       - ./tools/dev-ca/out/services/boundary-accounts:/certs:ro
       - ./tools/dev-gateway/out/boundary-accounts:/config/boundary:ro
+      # The verified governance bundle (read-only) and the pinned anchors (read-only). Admitted at startup.
+      - ./platform/fabric/out:/fabric/bundle:ro
+      - ./platform/fabric/keys/anchors:/fabric/anchors:ro
+      - fabric-state-accounts:/state/fabric
+      # Shared by the five boundaries (one file per domain): the fabric's drift report reads it (F4-5).
+      - fabric-status:/fabric/status
+      # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
+      - fabric-outbox-accounts:/outbox
     networks: [internal]
     depends_on:
       - opa-accounts
@@ -272,6 +289,15 @@ services:
       POSTGRES_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/iceberg
       FUSEKI_ENDPOINTS: '{}'
       DOMAINS_DIR: /app/domains
+      FABRIC_BUNDLE_DIR: /fabric/bundle
+      FABRIC_ANCHORS_DIR: /fabric/anchors
+      FABRIC_STATE_DIR: /state/fabric
+      # Pull the bundle every 60 seconds; keep enforcing through an outage (fabric F4). Admin listener: loopback only.
+      FABRIC_PULL_INTERVAL_SECONDS: "60"
+      FABRIC_STATUS_DIR: /fabric/status
+      ADMIN_PORT: "9100"
+      # Every audit record is also appended to this boundary's own hash-chained outbox (fabric F5).
+      FABRIC_OUTBOX_DIR: /outbox
       POLICY_ROOT: /app
       LINEAGE_DIR: /app/platform/lineage/attestations
       LINEAGE_TRUST_DIR: /app/platform/lineage/trust-config
@@ -290,6 +316,14 @@ services:
       - ./platform/lineage/keys/counterparties-boundary.key:/run/secrets/counterparties-boundary.key:ro
       - ./tools/dev-ca/out/services/boundary-counterparties:/certs:ro
       - ./tools/dev-gateway/out/boundary-counterparties:/config/boundary:ro
+      # The verified governance bundle (read-only) and the pinned anchors (read-only). Admitted at startup.
+      - ./platform/fabric/out:/fabric/bundle:ro
+      - ./platform/fabric/keys/anchors:/fabric/anchors:ro
+      - fabric-state-counterparties:/state/fabric
+      # Shared by the five boundaries (one file per domain): the fabric's drift report reads it (F4-5).
+      - fabric-status:/fabric/status
+      # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
+      - fabric-outbox-counterparties:/outbox
     networks: [internal]
     depends_on:
       - opa-counterparties
@@ -317,6 +351,15 @@ services:
       POSTGRES_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/iceberg
       FUSEKI_ENDPOINTS: '{}'
       DOMAINS_DIR: /app/domains
+      FABRIC_BUNDLE_DIR: /fabric/bundle
+      FABRIC_ANCHORS_DIR: /fabric/anchors
+      FABRIC_STATE_DIR: /state/fabric
+      # Pull the bundle every 60 seconds; keep enforcing through an outage (fabric F4). Admin listener: loopback only.
+      FABRIC_PULL_INTERVAL_SECONDS: "60"
+      FABRIC_STATUS_DIR: /fabric/status
+      ADMIN_PORT: "9100"
+      # Every audit record is also appended to this boundary's own hash-chained outbox (fabric F5).
+      FABRIC_OUTBOX_DIR: /outbox
       POLICY_ROOT: /app
       LINEAGE_DIR: /app/platform/lineage/attestations
       LINEAGE_TRUST_DIR: /app/platform/lineage/trust-config
@@ -335,6 +378,14 @@ services:
       - ./platform/lineage/keys/market-data-boundary.key:/run/secrets/market-data-boundary.key:ro
       - ./tools/dev-ca/out/services/boundary-market-data:/certs:ro
       - ./tools/dev-gateway/out/boundary-market-data:/config/boundary:ro
+      # The verified governance bundle (read-only) and the pinned anchors (read-only). Admitted at startup.
+      - ./platform/fabric/out:/fabric/bundle:ro
+      - ./platform/fabric/keys/anchors:/fabric/anchors:ro
+      - fabric-state-market-data:/state/fabric
+      # Shared by the five boundaries (one file per domain): the fabric's drift report reads it (F4-5).
+      - fabric-status:/fabric/status
+      # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
+      - fabric-outbox-market-data:/outbox
     networks: [internal]
     depends_on:
       - opa-market-data
@@ -362,6 +413,15 @@ services:
       POSTGRES_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/iceberg
       FUSEKI_ENDPOINTS: '{"risk-compliance": "http://risk-compliance-fuseki:3030/risk_compliance/sparql"}'
       DOMAINS_DIR: /app/domains
+      FABRIC_BUNDLE_DIR: /fabric/bundle
+      FABRIC_ANCHORS_DIR: /fabric/anchors
+      FABRIC_STATE_DIR: /state/fabric
+      # Pull the bundle every 60 seconds; keep enforcing through an outage (fabric F4). Admin listener: loopback only.
+      FABRIC_PULL_INTERVAL_SECONDS: "60"
+      FABRIC_STATUS_DIR: /fabric/status
+      ADMIN_PORT: "9100"
+      # Every audit record is also appended to this boundary's own hash-chained outbox (fabric F5).
+      FABRIC_OUTBOX_DIR: /outbox
       POLICY_ROOT: /app
       LINEAGE_DIR: /app/platform/lineage/attestations
       LINEAGE_TRUST_DIR: /app/platform/lineage/trust-config
@@ -380,6 +440,14 @@ services:
       - ./platform/lineage/keys/risk-compliance-boundary.key:/run/secrets/risk-compliance-boundary.key:ro
       - ./tools/dev-ca/out/services/boundary-risk-compliance:/certs:ro
       - ./tools/dev-gateway/out/boundary-risk-compliance:/config/boundary:ro
+      # The verified governance bundle (read-only) and the pinned anchors (read-only). Admitted at startup.
+      - ./platform/fabric/out:/fabric/bundle:ro
+      - ./platform/fabric/keys/anchors:/fabric/anchors:ro
+      - fabric-state-risk-compliance:/state/fabric
+      # Shared by the five boundaries (one file per domain): the fabric's drift report reads it (F4-5).
+      - fabric-status:/fabric/status
+      # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
+      - fabric-outbox-risk-compliance:/outbox
     networks: [internal, fuseki-risk]
     depends_on:
       - opa-risk-compliance
@@ -407,6 +475,15 @@ services:
       POSTGRES_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/iceberg
       FUSEKI_ENDPOINTS: '{}'
       DOMAINS_DIR: /app/domains
+      FABRIC_BUNDLE_DIR: /fabric/bundle
+      FABRIC_ANCHORS_DIR: /fabric/anchors
+      FABRIC_STATE_DIR: /state/fabric
+      # Pull the bundle every 60 seconds; keep enforcing through an outage (fabric F4). Admin listener: loopback only.
+      FABRIC_PULL_INTERVAL_SECONDS: "60"
+      FABRIC_STATUS_DIR: /fabric/status
+      ADMIN_PORT: "9100"
+      # Every audit record is also appended to this boundary's own hash-chained outbox (fabric F5).
+      FABRIC_OUTBOX_DIR: /outbox
       POLICY_ROOT: /app
       LINEAGE_DIR: /app/platform/lineage/attestations
       LINEAGE_TRUST_DIR: /app/platform/lineage/trust-config
@@ -425,6 +502,14 @@ services:
       - ./platform/lineage/keys/transactions-boundary.key:/run/secrets/transactions-boundary.key:ro
       - ./tools/dev-ca/out/services/boundary-transactions:/certs:ro
       - ./tools/dev-gateway/out/boundary-transactions:/config/boundary:ro
+      # The verified governance bundle (read-only) and the pinned anchors (read-only). Admitted at startup.
+      - ./platform/fabric/out:/fabric/bundle:ro
+      - ./platform/fabric/keys/anchors:/fabric/anchors:ro
+      - fabric-state-transactions:/state/fabric
+      # Shared by the five boundaries (one file per domain): the fabric's drift report reads it (F4-5).
+      - fabric-status:/fabric/status
+      # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
+      - fabric-outbox-transactions:/outbox
     networks: [internal]
     depends_on:
       - opa-transactions
@@ -626,6 +711,17 @@ services:
 
 
 volumes:
+  fabric-status:
+  fabric-outbox-accounts:
+  fabric-outbox-counterparties:
+  fabric-outbox-market-data:
+  fabric-outbox-risk-compliance:
+  fabric-outbox-transactions:
+  fabric-state-accounts:
+  fabric-state-counterparties:
+  fabric-state-market-data:
+  fabric-state-risk-compliance:
+  fabric-state-transactions:
   postgres_data:
   minio_data:
   prometheus_data:
