@@ -47,6 +47,50 @@ source present but invalid  ──▶ refuse, even when a verified copy exists
 The OPA containers load their policy from the published bundle files, read-only, so the policy that decides is the
 policy the boundary verified.
 
+**Outage.** When the source is absent, a boundary keeps enforcing its last verified copy and records
+`fabric_unreachable_since` in its status. The next good pull clears it. With `FABRIC_MAX_STALENESS_SECONDS` set, data
+reads fail closed with 503 once the copy is older than that. The setting is off by default. Unset, a rule revoked during
+an outage stays in force on that boundary until the fabric returns. Writes are not gated by the setting.
+
+## Where each thing lives
+
+| What | Lives in | Who can change it | Enforced by | Who could forge it |
+|---|---|---|---|---|
+| Platform guardrails | The bundle's guardrails, signed as the platform package | The platform governance key | Every boundary's OPA, together with the domain policy: both must allow | The platform governance key |
+| A domain's policy and product contract fields (`allow_agents`, `agent_writes`, classifications, `write_kind`, `subject_consent`) | That domain's policy and `contracts.json`, signed as its package | That domain's key | That domain's boundary, which verifies the package against its pinned anchor | That domain's key only |
+| The bundle manifest and catalog | `manifest.json` and `manifest.sig`, signed by the fabric key | The fabric, by publishing. It cannot change a domain's package | Each boundary on admit and on each pull. The catalog routes from the verified bundle | The fabric key |
+| Producer and delegation trust | `trust/` and `delegation/` in the bundle, and the copies each boundary mounts | Whoever changes the repo copy that is mounted | The boundary's mounted copies. The bundle's copies are not compared (see residuals) | Whoever can change the mounted copy |
+| Product attestations | Each domain's attestation directory | The producing boundary, with its own key | Readers verify the signature against that product's expected producer | That product's producer key only |
+| Audit records | Each boundary's outbox, hash-chained | The boundary writes its own outbox | The collector verifies the chain and reports edits and gaps | The boundary, by rewriting its own file. Checkpoints the fabric signed are what show it |
+| Grants | One Postgres table shared by the boundaries | Consent and admin flows | Each boundary checks the grant for its own products | Whoever can write the shared table (see residuals) |
+
+## Trust roots
+
+| Key | Held by | Pinned in | Signs | If it is compromised |
+|---|---|---|---|---|
+| Platform governance | Platform team | Each boundary's read-only anchors (`platform.pub`) | The platform package (guardrails) | Any guardrail, on every domain. It cannot change a domain's package |
+| Fabric | Fabric service | Each boundary's anchors (`fabric.pub`) | Bundle manifest, catalog, evidence checkpoints | A false bundle or catalog, and false checkpoints. It cannot change a domain's package, sign an attestation, or read data |
+| One per domain: accounts, counterparties, market-data, risk-compliance, transactions | That domain's owners | That domain's anchor (`<domain>.pub`) | That domain's policy package | That domain's rules only |
+| Producers: `accounts-boundary`, `risk-compliance-boundary`, `nightly-batch` | Each producer's workload | Lineage `producers.json`, mounted read-only | Attestations for the products that producer owns | Forged attestations for those products. `nightly-batch` covers `accounts/account-master` only |
+
+No key signs for every domain, and the fabric holds no key that signs data.
+
+## The bundle
+
+Format `fabric-governance-bundle/v1`. The revision is a whole number that only goes up.
+
+```
+manifest.json   format, revision, issued_at, signature_algorithm, and files: {path: {sha256, size}}
+manifest.sig    Ed25519 signature by the fabric key over the exact bytes of manifest.json
+files/          every file the manifest lists: guardrails, ontology, identity, trust, delegation,
+                catalog/products.json, domains, and each signed package with its PACKAGE.json
+```
+
+A verifier checks the fabric signature, then each file's digest, then each package against its pinned anchor, then the
+revision, then the boundary's own policy copy.
+
+## The seam
+
 ## The seam
 
 `make fabric-demo` runs demo 1 end to end, and this is the question it answers: an agent asks a cross-domain question
@@ -68,25 +112,25 @@ read from two domains the policy allows.
 | Demo | Claim | Expected result |
 |---|---|---|
 | `demo_1_seam` | One cross-domain question, discovered through the fabric | Risk read 200; accounts read refused; proposal 201; evidence shows both decisions |
-| `demo_2_fabric_down` | Boundaries keep enforcing with the fabric down | Allowed read 200 and forbidden read 403, before and after; same revision back when the fabric returns |
+| `demo_2_fabric_down` | Boundaries keep enforcing with the fabric down | Enforcement continues with the fabric down; the outage is recorded and the next pull clears it |
 | `demo_3_fabric_edits_policy` | The fabric cannot write domain rules | Edited rule refused; boundary stays on its last good revision |
 | `demo_4_rollback_refused` | Republishing an older bundle is refused | Revision 2 refused after revision 3 was admitted |
-| `demo_5_forged_evidence` | The fabric cannot forge evidence | Forged snapshot does not verify; edited record reported; edited log entry breaks the chain |
+| `demo_5_forged_evidence` | The fabric cannot forge evidence | Forged snapshot does not verify; edited record reported; edited log entry breaks the chain; an outbox line edited after shipping is reported and not indexed |
 | `demo_6_one_domain_cannot_sign` | One domain cannot sign for another | Risk-compliance signature on an accounts snapshot does not verify; the accounts key's does |
-| `demo_7_drift` | A held boundary shows in the drift report | Held boundary reports revision 4 published but not enforced; the restarted one reports none |
+| `demo_7_drift` | A held boundary shows in the drift report | The held boundary is named behind revision 4 until its pull activates it; the report then shows in sync |
 
 ## Run it
 
 ```bash
-make trust-keys          # dev keys, CA, the fabric key and anchors, signed fixture attestations
-make fabric-sign         # the platform and domain policy packages
-make fabric-publish      # the governance bundle, in platform/fabric/out (run before docker compose up)
+make trust-keys          # dev keys, CA, fabric key and anchors, policy packages, and the governance bundle in platform/fabric/out (run before docker compose up)
 make fabric-test         # the fabric's unit tests
 make fabric-demo         # the seven demos
 ```
 
-With the stack up, `GET /fabric/status` on a boundary reports what it enforces and the drift from what is published.
-The app serves it on both of the boundary's listeners, and nginx routes only `/products/` to a boundary.
+With the stack up, `GET /fabric/status` on a boundary reports what it enforces, when it last pulled, and its last refusal.
+It is served on a loopback admin listener (`127.0.0.1:9100`) that compose and nginx do not publish. Each boundary also
+writes that status to the shared status directory, and `python -m fabric.drift --status-dir <dir>` builds the drift
+report from those files. nginx routes only `/products/` to a boundary.
 
 ## Residuals
 
@@ -115,6 +159,13 @@ These are real limits of the current version. They are listed so nobody mistakes
 - **Max staleness is off by default.** Unset, a boundary keeps enforcing through an outage, so rules revoked during the
   outage stay in force there. When `FABRIC_MAX_STALENESS_SECONDS` is set, data reads fail closed with 503. Writes are not
   gated by it.
+- **Boundaries do not compare the bundle's trust and delegation copies.** The bundle publishes `trust/` and
+  `delegation/`, but the lineage and delegation checks read each boundary's mounted directory, and the gate does not
+  compare the two. A mismatch is not detected. The fix is to compare them on admit, or to read them from the verified bundle.
+- **The fabric is a single instance in compose.** Its outage is handled as described above, but there is no replica
+  or failover.
+- **A retired key is still in the producer directory.** `governed-writer.pub` is in `trust-config` with no product
+  mapped to it. It should be removed so nobody reads it as a live signer.
 - **Keys are dev keys.** `make trust-keys` writes the fabric, platform and domain keys to gitignored directories. Production
   puts them in KMS, with the anchors distributed to each boundary's read-only configuration.
 - **The old Elasticsearch discovery does not exist.** Elasticsearch holds only the audit index. The path marked
