@@ -8,6 +8,8 @@ from typing import Optional
 
 import httpx
 
+from governance.opa_auth import decision_headers
+
 DEFAULT_OPA_DECISION_URL = "http://opa:8181/v1/data/data_mesh/access"
 DEFAULT_OPA_MASKING_URL = "http://opa:8181/v1/data/data_mesh/access/masking_strategy"
 DEFAULT_OPA_WRITE_URL = "http://opa:8181/v1/data/data_mesh/access/write_outcome"
@@ -60,7 +62,7 @@ async def decide(
     url = url or os.getenv("OPA_DECISION_URL", DEFAULT_OPA_DECISION_URL)
     try:
         async with httpx.AsyncClient(timeout=2.0, transport=transport) as client:
-            response = await client.post(url, json={"input": policy_input})
+            response = await client.post(url, json={"input": policy_input}, headers=decision_headers())
     except httpx.HTTPError as exc:
         raise OPAError(f"OPA unreachable: {exc}") from exc
 
@@ -105,6 +107,28 @@ def policy_revisions(policy_root: Path, product_policy_files: dict) -> dict:
     }
 
 
+def verified_policy_revisions(files: dict, product_policy_paths: dict) -> dict:
+    """The policy revisions computed from the verified bundle's bytes, with the same hashing as `policy_revisions`.
+
+    `files` maps bundle paths (guardrails/<name>.rego, domains/<domain>/policy/<name>.rego) to bytes. Each audit record
+    names the rules OPA actually evaluated, which are these bytes (fabric G1b).
+    """
+    def digest(named) -> str:
+        h = hashlib.sha256()
+        for name, data in sorted(named):
+            h.update(name.encode())
+            h.update(data)
+        return h.hexdigest()
+
+    platform = [(Path(path).name, data) for path, data in files.items()
+                if path.startswith("guardrails/") and not path.endswith("_test.rego")]
+    domains = {}
+    for product_id, path in product_policy_paths.items():
+        data = files.get(path)
+        domains[product_id] = digest([(Path(path).name, data)]) if data is not None else "missing"
+    return {"platform": digest(platform), "domains": domains}
+
+
 WRITE_OUTCOMES = ("direct", "requires_owner_review", "requires_subject_consent", "forbidden", "refused_pii")
 
 
@@ -119,7 +143,7 @@ async def decide_write_outcome(
     url = url or os.getenv("OPA_WRITE_URL", DEFAULT_OPA_WRITE_URL)
     try:
         async with httpx.AsyncClient(timeout=2.0, transport=transport) as client:
-            response = await client.post(url, json={"input": policy_input})
+            response = await client.post(url, json={"input": policy_input}, headers=decision_headers())
     except httpx.HTTPError as exc:
         raise OPAError(f"OPA unreachable: {exc}") from exc
     if response.status_code != 200:

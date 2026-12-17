@@ -87,11 +87,37 @@ files/          every file the manifest lists: guardrails, ontology, identity, t
 ```
 
 A verifier checks the fabric signature, then each file's digest, then each package against its pinned anchor, then the
-revision, then the boundary's own policy copy.
+revision, then the boundary's own contract copy.
+
+## Finding: the policy engine was reachable from the agents (G1, G1b)
+
+**Before.** Each domain's OPA ran `opa run --server` on `0.0.0.0:8181` with no authentication, on the `internal` network.
+The agents were on that network too. OPA 1.0.0 accepted an unauthenticated policy write, so one HTTP call from the agent
+replaced a domain's access policy. That bypassed the domain signature, the fabric bundle, the guardrails and the
+boundary's verification, and no unit test saw it because the tests do not run compose networks. Each OPA also loaded its
+policy from the fabric's output directory, not from what the boundary verified, so a restarted OPA could load bytes the
+boundary had refused.
+
+**After.**
+- Each OPA shares its boundary's network namespace (`network_mode: service:boundary-<domain>`). It has no network of its
+  own and listens on `127.0.0.1:8181`, so only that boundary, and its delegation sidecar, can reach it.
+- OPA runs with `--authentication=token --authorization=basic`. The authorization policy admits the boundary's admin
+  token for policy loads and health, and its decision token for `POST /v1/data/data_mesh/...` only. An unauthenticated
+  call is refused with 401, and the decision token cannot write a policy.
+- OPA starts with no policy. The boundary loads the policy bytes it verified from the bundle, confirms by reading them
+  back that OPA serves exactly those bytes, and refuses to serve data until it does. Every pull repeats the confirmation,
+  so an OPA restart is repaired by the next pull.
+- Audit records name the policy revisions computed from the verified bytes, which are the rules OPA evaluated.
+- Discovery holds no OPA. Its portal requests now wait for the product's owner, and the owning boundary enforces the grant.
+  Previously a public product was approved by the portal at once. That is a change in behaviour.
+
+**Checked.** `tests/unit/test_compose_doors.py` (containment, loopback, tokens, no duplicate keys in compose),
+`tests/unit/test_opa_policy.py` (the OPA client against a fake OPA with the same token rules, the gate's policy, a
+signed rule change activating by pull alone, the 503 while unconfirmed), and `make opa-containment` against the running
+stack: no container outside a boundary reaches any OPA, and OPA refuses writes without the boundary's token.
 
 ## The seam
 
-## The seam
 
 `make fabric-demo` runs demo 1 end to end, and this is the question it answers: an agent asks a cross-domain question
 about a customer's risk.
@@ -150,9 +176,13 @@ These are real limits of the current version. They are listed so nobody mistakes
 - **The revision counter lives in the output directory.** Deleting the published bundle restarts the count at 1, and
   every boundary then refuses it as a rollback. That fails closed, but it stops the platform until someone restores the
   bundle or raises the revision. A persisted high-water mark is the fix.
-- **The boundary checks its policy copy at startup and on each pull.** A change to the boundary's policy files between
-  pulls is not detected until the next pull. A pulled bundle activates only if the policy it carries matches the copy the
-  boundary loads, so a new rule needs a new image, not only a new bundle.
+- **Contracts still come from the image.** The boundary reads its own domain's product fields from its image copy, so a
+  contract change the bundle carries is refused until the image is rebuilt. Rules activate by pull alone.
+- **An OPA restart denies until the next pull.** A restarted OPA starts empty, so decisions are denied (fail closed) until
+  the boundary's next pull reloads the verified policy, up to one pull interval. The status reports `policy_confirmed`
+  as it was before the restart until then.
+- **The delegation sidecar shares the boundary's namespace, and so can reach its OPA on loopback.** It is platform code
+  with its own key, but it is inside the boundary's trust zone.
 - **Withholding is not detected.** The outbox chain shows that what a boundary sent is consistent. A boundary that never
   sends a record, or truncates the tail of its own file, is not caught by the chain. A checkpoint kept outside the
   boundary's reach is the fix.

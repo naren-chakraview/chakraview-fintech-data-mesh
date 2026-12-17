@@ -4,6 +4,7 @@ from typing import Awaitable, Callable, Optional
 
 import httpx
 
+from governance.opa_auth import decision_headers
 from shared.compliance.masking import ColumnMaskingPolicy, DataMasker
 
 DEFAULT_OPA_MASKING_URL = "http://opa:8181/v1/data/data_mesh/access/masking_strategy"
@@ -24,7 +25,7 @@ async def opa_decide_strategy(policy_input: dict, *, url: Optional[str] = None) 
     url = url or os.getenv("OPA_MASKING_URL", DEFAULT_OPA_MASKING_URL)
     try:
         async with httpx.AsyncClient(timeout=2.0) as client:
-            response = await client.post(url, json={"input": policy_input})
+            response = await client.post(url, json={"input": policy_input}, headers=decision_headers())
     except httpx.HTTPError as exc:
         raise OPAError(f"OPA unreachable: {exc}") from exc
 

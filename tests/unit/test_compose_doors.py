@@ -16,8 +16,29 @@ INTERNAL_SERVICES = {"minio", "iceberg-catalog", "postgres", "elasticsearch", "r
                      "discovery", *OPAS, *BOUNDARIES}
 
 
+class _StrictLoader(yaml.SafeLoader):
+    """Refuses a repeated key. PyYAML keeps the last copy silently, so a duplicated line would change a service unnoticed."""
+
+
+def _no_duplicate_keys(loader, node, deep=False):
+    keys = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in keys:
+            raise yaml.constructor.ConstructorError(None, None, f"duplicate key {key!r}", key_node.start_mark)
+        keys.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+
+_StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_duplicate_keys)
+
+
 def compose():
-    return yaml.safe_load((REPO / "docker-compose.yml").read_text())
+    return yaml.load((REPO / "docker-compose.yml").read_text(), Loader=_StrictLoader)
+
+
+def test_compose_has_no_duplicate_keys():
+    compose()  # raises on a repeated key anywhere in the file
 
 
 def test_storage_and_services_publish_no_host_ports():
@@ -66,14 +87,78 @@ def test_every_domain_opa_is_pinned_and_not_published():
         assert "ports" not in services[name], name
 
 
-def test_each_domain_opa_loads_only_its_own_domains_policy():
-    """One OPA per domain (fabric F1): the platform guardrails and that domain's policy, never another domain's."""
+def test_each_domain_opa_shares_only_its_boundarys_network_namespace():
+    """Fabric G1: an OPA has no network of its own, so only the boundary it serves (and that boundary's sidecar) can
+    reach it. Nothing on the internal network, agents included, can address it."""
+    services = compose()["services"]
+    for domain in DOMAINS:
+        opa = services[f"opa-{domain}"]
+        assert opa["network_mode"] == f"service:boundary-{domain}", domain
+        assert "networks" not in opa and "ports" not in opa, domain
+        sharers = sorted(name for name, svc in services.items() if svc.get("network_mode") == f"service:boundary-{domain}")
+        assert sharers == sorted([f"opa-{domain}", f"boundary-{domain}-zt"]), domain
+
+
+def test_each_domain_opa_listens_on_loopback_and_requires_the_boundarys_tokens():
+    services = compose()["services"]
+    for domain in DOMAINS:
+        command = services[f"opa-{domain}"]["command"]
+        assert "--addr=127.0.0.1:8181" in command, domain
+        assert "--authentication=token" in command and "--authorization=basic" in command, domain
+        assert not any("0.0.0.0" in str(part) for part in command), domain
+
+
+def test_no_opa_loads_policy_from_disk_and_none_reads_the_fabric_output():
+    """Fabric G1b: an OPA starts with no domain policy. Its only file is the authorization policy, and the boundary loads
+    the verified bundle's policy into it. Nothing mounts the fabric's published output into an OPA."""
     services = compose()["services"]
     for domain in DOMAINS:
         volumes = [str(v) for v in services[f"opa-{domain}"]["volumes"]]
-        domain_mounts = [v for v in volumes if "/domains/" in v]
-        # Enforcement reads the bytes the fabric published and the boundary verifies (fabric F4), not the repo tree.
-        assert domain_mounts == [f"./platform/fabric/out/files/domains/{domain}/policy:/policies/domains/{domain}:ro"], domain
+        assert volumes == [f"./platform/opa/auth/{domain}/authz.rego:/auth/authz.rego:ro"], domain
+        assert not any("fabric/out" in v for v in volumes), domain
+
+
+def test_each_boundary_reaches_its_own_opa_on_loopback_with_its_decision_token_and_confirms_policy():
+    services = compose()["services"]
+    for domain in DOMAINS:
+        boundary = services[f"boundary-{domain}"]
+        env = boundary["environment"]
+        assert env["OPA_DECISION_URL"] == "http://127.0.0.1:8181/v1/data/data_mesh/access", domain
+        assert env["OPA_MASKING_URL"].startswith("http://127.0.0.1:8181/"), domain
+        assert env["OPA_WRITE_URL"].startswith("http://127.0.0.1:8181/"), domain
+        assert env["OPA_BASE_URL"] == "http://127.0.0.1:8181", domain
+        assert env["OPA_TOKEN_FILE"] == "/opa-auth/tokens.json", domain
+        assert f"./platform/opa/auth/{domain}/tokens.json:/opa-auth/tokens.json:ro" in [str(v) for v in boundary["volumes"]], domain
+        assert f"opa-{domain}" not in boundary.get("depends_on", []), domain  # they share a namespace; a dependency would cycle
+
+
+def test_only_the_boundary_and_its_own_opa_mount_that_boundarys_tokens():
+    services = compose()["services"]
+    for name, service in services.items():
+        for volume in service.get("volumes", []):
+            source = str(volume).split(":")[0]
+            if "platform/opa/auth/" not in source:
+                continue
+            domain = source.split("platform/opa/auth/")[1].split("/")[0]
+            allowed = {f"boundary-{domain}", f"opa-{domain}"}
+            assert name in allowed, (name, source)
+
+
+def test_no_agent_or_gateway_or_discovery_can_reach_any_opa():
+    services = compose()["services"]
+    for name in ["agent", "agent-zt", "onboarding-agent", "onboarding-zt", "gateway", "discovery"]:
+        service = services.get(name, {})
+        env = service.get("environment") or {}
+        assert not any("opa" in str(value).lower() for value in env.values()), name
+        assert not any("platform/opa/auth" in str(v) for v in service.get("volumes", [])), name
+        for opa in OPAS:
+            assert opa not in (service.get("depends_on") or []), (name, opa)
+
+
+def test_discovery_holds_no_opa_url_and_decides_nothing():
+    discovery = compose()["services"]["discovery"]
+    assert "DOMAIN_OPA_URLS" not in (discovery.get("environment") or {})
+    assert not any(opa in (discovery.get("depends_on") or []) for opa in OPAS)
 
 
 def test_each_boundary_admits_the_published_bundle_and_pins_read_only_anchors():

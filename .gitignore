@@ -39,3 +39,6 @@ platform/fabric/keys/
 platform/fabric/out/
 platform/fabric/packages/
 platform/fabric/evidence/
+
+# OPA tokens and authorization policy for each boundary's OPA (fabric G1). Never committed; make trust-keys writes them.
+platform/opa/auth/

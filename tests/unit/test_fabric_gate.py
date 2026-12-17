@@ -128,18 +128,33 @@ def test_a_tampered_source_is_refused_even_when_a_verified_copy_exists(world):
         gate(world).admit()
 
 
-def test_the_boundary_refuses_a_policy_copy_that_differs_from_the_bundle(world):
+def test_a_local_rule_edit_does_not_change_what_is_enforced(world):
+    """Rules are OPA's, loaded from the verified bundle (fabric G1b). The boundary's own copy of a rule is not read."""
     rule = world["policy_root"] / f"domains/{DOMAIN}/policy/risk-scores.rego"
     rule.write_bytes(rule.read_bytes() + b"\n# local edit\n")
 
-    with pytest.raises(BundleRefused, match=f"copy of domains/{DOMAIN}/policy/risk-scores.rego differs"):
-        gate(world).admit()
+    g = gate(world)
+    g.admit()
+
+    assert g.active_policy()[f"domains/{DOMAIN}/policy/risk-scores.rego"] == \
+        (REPO / "domains" / DOMAIN / "policy" / "risk-scores.rego").read_bytes()
 
 
-def test_the_boundary_refuses_a_policy_copy_it_does_not_have(world):
+def test_a_missing_local_rule_does_not_stop_admission(world):
     (world["policy_root"] / f"domains/{DOMAIN}/policy/risk-scores.rego").unlink()
 
-    with pytest.raises(BundleRefused, match="differs"):
+    assert gate(world).admit().revision == 5
+
+
+def test_a_contract_copy_that_differs_from_the_bundle_is_refused(world):
+    """The boundary's code reads its own product fields from its image, so a contract the bundle changed is refused until
+    the image matches it. This is the one place the boundary still compares its copy with the bundle (fabric G1b)."""
+    product = world["policy_root"] / f"domains/{DOMAIN}/data-products/risk-scores.yaml"
+    text = product.read_text()
+    assert "risk-review-agent" in text
+    product.write_text(text.replace("risk-review-agent", "some-other-agent", 1))  # a contract field the image now differs in
+
+    with pytest.raises(BundleRefused, match="contracts.json differs"):
         gate(world).admit()
 
 

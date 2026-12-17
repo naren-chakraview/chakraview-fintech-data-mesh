@@ -261,7 +261,7 @@ def test_a_stale_boundary_refuses_data_reads_with_503_before_anything_else(world
         # The app's clock is two hours after the admission, so a 60-second limit is exceeded.
         later = datetime.now(timezone.utc) + timedelta(hours=2)
         return create_app(settings, grants=MemoryGrantStore(), clock=lambda: later,
-                          jwks_fetch=lambda url: {"keys": []})
+                          jwks_fetch=lambda url: {"keys": []}, policy_sync=lambda files: None)
 
     url = f"/products/{RISK}/rows?columns=risk_band&purpose=risk-review"
     stale = TestClient(app_for(60)).get(url)
