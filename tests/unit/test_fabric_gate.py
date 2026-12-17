@@ -38,6 +38,10 @@ def world(tmp_path):
     policy_root = tmp_path / "policy"
     shutil.copytree(REPO / "platform/governance", policy_root / "platform/governance")
     shutil.copytree(REPO / "domains", policy_root / "domains")
+    # The trust and gateways the boundary reads from its mounts (fabric G3): the bundle's copies must match them.
+    shutil.copytree(REPO / "platform/lineage/trust-config", policy_root / "platform/lineage/trust-config")
+    (policy_root / "tools/dev-gateway/out").mkdir(parents=True)
+    shutil.copy(REPO / "tools/dev-gateway/out/gateways.json", policy_root / "tools/dev-gateway/out/gateways.json")
     return {"bundle": bundle, "state": tmp_path / "state", "policy_root": policy_root}
 
 
@@ -219,3 +223,25 @@ def test_the_container_entrypoint_refuses_to_start_without_a_bundle(monkeypatch)
 
     with pytest.raises(RuntimeError, match="FABRIC_BUNDLE_DIR is required"):
         get_app()
+
+
+# --- the trust and gateways the boundary verifies with are the bundle's (fabric G3) ----------------------------------
+
+def test_a_gateway_list_that_differs_from_the_boundarys_mount_is_refused(world):
+    mounted = world["policy_root"] / "tools/dev-gateway/out/gateways.json"
+    mounted.write_bytes(mounted.read_bytes().replace(b"{", b"{ ", 1))  # the same meaning, different bytes
+
+    with pytest.raises(BundleRefused, match="delegation/gateways.json differs"):
+        gate(world).admit()
+
+
+def test_a_trust_key_the_boundary_does_not_mount_is_refused(world):
+    key = next((world["policy_root"] / "platform/lineage/trust-config").glob("*.pub"))
+    key.unlink()
+
+    with pytest.raises(BundleRefused, match="differs"):
+        gate(world).admit()
+
+
+def test_the_trust_and_gateways_in_the_bundle_match_the_mounts_it_is_built_from(world):
+    assert gate(world).admit().revision == 5  # the fixture's mounts are copies of the repository's, so they agree

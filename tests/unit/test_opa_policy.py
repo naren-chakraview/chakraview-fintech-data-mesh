@@ -285,7 +285,7 @@ def test_a_boundary_whose_OPA_stops_serving_the_policy_returns_503_with_no_data(
         lineage_dir=REPO / "platform/lineage/attestations", lineage_trust_dir=REPO / "platform/lineage/trust-config",
         policy_root=REPO, idp_jwks_url="http://idp.invalid/jwks", idp_issuer="http://idp.invalid",
         idp_audience="data-mesh", fuseki_endpoints={}, grant_store="memory",
-        delegation_trust_dir=REPO / "platform/delegation/trust-config", proposal_state_dir=tmp_path / "props",
+        delegation_trust_dir=REPO / "tools/dev-gateway/out", proposal_state_dir=tmp_path / "props",
         writer_key_path=tmp_path / "no-key", boundary_spiffe_id="spiffe://test/ns/risk-compliance/sa/boundary",
         loopback_port=8080,
         fabric=FabricPaths(bundle_dir=world["bundle"], anchors_dir=REPO / "platform/fabric/keys/anchors",

@@ -105,7 +105,8 @@ def _atomic_write(path: Path, data: bytes) -> None:
 class FabricGate:
     def __init__(self, *, bundle_dir: Path, anchors_dir: Path, state_dir: Path, domain: str, policy_root: Path,
                  status_dir: Optional[Path] = None, max_staleness_seconds: Optional[float] = None,
-                 policy_sync: Optional[PolicySync] = None):
+                 policy_sync: Optional[PolicySync] = None, trust_dir: Optional[Path] = None,
+                 delegation_dir: Optional[Path] = None):
         self.bundle_dir = Path(bundle_dir)
         self.anchors_dir = Path(anchors_dir)
         self.state_dir = Path(state_dir)
@@ -115,6 +116,10 @@ class FabricGate:
         self.status_dir = Path(status_dir) if status_dir else None
         self.max_staleness_seconds = max_staleness_seconds
         self.policy_sync = policy_sync
+        # The mounted trust the boundary verifies with (LINEAGE_TRUST_DIR) and the gateways it accepts from
+        # (DELEGATION_TRUST_DIR). The bundle carries the same files; a difference is refused (fabric G3).
+        self.trust_dir = Path(trust_dir) if trust_dir else self.policy_root / "platform/lineage/trust-config"
+        self.delegation_dir = Path(delegation_dir) if delegation_dir else self.policy_root / "tools/dev-gateway/out"
         # Without a policy_sync (tests, the in-process harness) there is no OPA to confirm; the boundary always attaches one.
         self.policy_confirmed = policy_sync is None
         self._active: Optional[Admitted] = None
@@ -346,7 +351,8 @@ class FabricGate:
         staging.rename(self.cache_dir)
 
     def _refuse_local_drift(self, contents: Dict[str, bytes]) -> None:
-        """The contracts this boundary reads must be the verified bytes (its rules are OPA's, from the bundle)."""
+        """What this boundary reads from its own image or mounts must be the verified bytes: its contracts, the trust it
+        verifies lineage with, and the gateways it accepts. Its rules are OPA's, loaded from the bundle (fabric G1b, G3)."""
         for path, data in contents.items():
             local = self._local_copy(path)
             if local is None:
@@ -359,14 +365,23 @@ class FabricGate:
 
         Rules (.rego) are not here: OPA loads the verified bytes, so the image copy plays no part in what is enforced
         (fabric G1b). The contracts are: the boundary's code reads its own domain's product fields from the image, so a
-        contract the bundle changed is refused until the image matches it.
+        contract the bundle changed is refused until the image matches it. The trust and the gateways are compared with
+        the mounts the boundary reads (fabric G3): a bundle that changes them is refused until the mounts change too.
         """
         if path.endswith(("/PACKAGE.json", "/PACKAGE.sig")):
             return None  # the owner's signature files: they are verified, not compared to a local copy
         own = f"domains/{self.domain}/"
         if path == f"{own}contracts.json":
             return lambda: contracts(self.policy_root, self.domain)
-        return None
+        if path.startswith("trust/"):  # the producer keys and the trust index the boundary verifies lineage with
+            return self._mounted(self.trust_dir / path[len("trust/"):])
+        if path == "delegation/gateways.json":  # the gateways the boundary accepts delegated calls from
+            return self._mounted(self.delegation_dir / "gateways.json")
+        return None  # delegation/agents.json: no boundary reads it, so there is no copy to compare
+
+    @staticmethod
+    def _mounted(target: Path):
+        return target.read_bytes if target.exists() else (lambda: b"")
 
     def _mark_unreachable(self, now_iso: str) -> None:
         if self.fabric_unreachable_since is None:

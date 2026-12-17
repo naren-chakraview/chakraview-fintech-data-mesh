@@ -136,6 +136,25 @@ these fail. Live, all five boundaries admitted revision 3 with the marks for all
 **Residual.** A boundary's first admission of a package trusts the bundle's order, as it always did: it has no earlier
 high-water mark to compare with. The sequence is only as good as the owner's signer, which raises it on each change.
 
+## Finding: the bundle's trust and gateways were not what the boundary read (G3)
+
+**Before.** The bundle carried `trust/` (the producer keys and the trust index) and `delegation/gateways.json` (the
+gateways a boundary accepts delegated calls from). The boundaries read their own mounted copies and did not compare them
+with the bundle. The article would have said the fabric distributes trust while a boundary kept a pinned copy.
+
+**After.** On admit and on each pull, the boundary compares the bundle's `trust/` files and `delegation/gateways.json`
+with the mounts it reads (`LINEAGE_TRUST_DIR`, `DELEGATION_TRUST_DIR`). A difference is refused, the same as a changed
+contract. A boundary therefore only runs trust the bundle has signed. It does not read trust from the bundle itself, so a
+new producer key still needs the mount updated and the boundary's trust rebuilt. The fabric refuses the change until the
+two agree.
+
+**Not compared.** `delegation/agents.json` has no copy to compare: no boundary reads it. It is signed with the bundle, but
+nothing enforces it yet.
+
+**Checked.** `tests/unit/test_fabric_gate.py`: a gateway list with different bytes is refused, a trust key the mount does
+not hold is refused, and matching mounts admit. With the comparison removed, two of these fail. Live: all five boundaries
+admit the bundle, and `make trust-smoke` passes.
+
 ## The seam
 
 
