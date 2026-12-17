@@ -33,6 +33,10 @@ sla:
     value: 100
     unit: percent
 
+# Agents: none. counterparties/partner-master.rego names no agent and allows no agent proposal or write.
+allow_agents: []
+agent_writes: {propose: false, direct_columns: []}
+
 access_policy:
   default: deny
   approval_required: true
