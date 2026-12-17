@@ -174,3 +174,41 @@ def test_gateway_verifies_the_services_and_presents_its_own_certificate():
     assert "proxy_ssl_verify on" in conf
     assert re.search(r"proxy_ssl_certificate\s+/certs/client\.pem;", conf)
     assert re.search(r"proxy_ssl_trusted_certificate\s+/certs/internal-ca\.pem;", conf)
+
+
+# Fabric runtime (F4-6, F5-1): one status directory shared by the five boundaries, a private outbox per boundary, and an
+# admin listener that no port publishes.
+def test_the_five_boundaries_share_one_status_directory_for_the_drift_report():
+    services = compose()["services"]
+    for domain in DOMAINS:
+        boundary = services[f"boundary-{domain}"]
+        assert boundary["environment"]["FABRIC_STATUS_DIR"] == "/fabric/status", domain
+        assert "fabric-status:/fabric/status" in [str(v) for v in boundary["volumes"]], domain
+    assert "fabric-status" in compose()["volumes"]
+
+
+def test_the_admin_listener_is_loopback_and_no_port_publishes_it():
+    services = compose()["services"]
+    for name in BOUNDARIES:
+        boundary = services[name]
+        assert boundary["environment"]["ADMIN_PORT"] == "9100", name
+        assert "ports" not in boundary, name
+        assert not any("9100" in str(port) for port in services["gateway"].get("ports", [])), name
+
+
+def test_each_boundary_ships_its_audit_to_its_own_outbox_and_no_other_boundary_mounts_it():
+    services = compose()["services"]
+    for domain in DOMAINS:
+        boundary = services[f"boundary-{domain}"]
+        assert boundary["environment"]["FABRIC_OUTBOX_DIR"] == "/outbox", domain
+        volumes = [str(v) for v in boundary["volumes"]]
+        assert f"fabric-outbox-{domain}:/outbox" in volumes, domain
+        assert f"fabric-outbox-{domain}" in compose()["volumes"], domain
+        others = [v for v in volumes if v.startswith("fabric-outbox-") and not v.startswith(f"fabric-outbox-{domain}:")]
+        assert others == [], domain
+
+
+def test_the_pull_interval_is_set_for_every_boundary():
+    services = compose()["services"]
+    for domain in DOMAINS:
+        assert services[f"boundary-{domain}"]["environment"]["FABRIC_PULL_INTERVAL_SECONDS"] == "60", domain

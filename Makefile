@@ -77,9 +77,9 @@ agent-test:
 agent-demo:
 	for d in examples/agent-gaps/demo_*.py; do python3 $$d || exit 1; done
 
-# Fabric control plane (F1 to F7): the unit tests for the bundle, the gate, evidence and the catalog.
+# Fabric control plane (F1 to F8): the unit tests for the bundle, the gate and its pulls, evidence, the outbox and the catalog.
 fabric-test:
-	python3 -m pytest tests/unit/test_fabric_bundle.py tests/unit/test_signed_policy.py tests/unit/test_fabric_gate.py tests/unit/test_fabric_evidence.py tests/unit/test_fabric_catalog.py -q -p no:cacheprovider
+	python3 -m pytest tests/unit/test_fabric_bundle.py tests/unit/test_signed_policy.py tests/unit/test_fabric_gate.py tests/unit/test_fabric_runtime.py tests/unit/test_fabric_evidence.py tests/unit/test_fabric_outbox.py tests/unit/test_fabric_catalog.py tests/unit/test_compose_doors.py -q -p no:cacheprovider
 
 # Seven demos, the fabric's before and after (run in CI). Needs make trust-keys and make fabric-sign first.
 fabric-demo:
