@@ -103,13 +103,34 @@ def _prefix(name: str) -> str:
     return "guardrails/" if name == PLATFORM else f"domains/{name}/"
 
 
-def _manifest(name: str, files: Dict[str, bytes]) -> dict:
+def package_prefix(name: str) -> str:
+    """The bundle path prefix a package owns: guardrails/ for the platform, domains/<name>/ for a domain."""
+    return _prefix(name)
+
+
+def _file_meta(files: Dict[str, bytes]) -> dict:
+    return {path: {"sha256": _sha256(data), "size": len(data)} for path, data in sorted(files.items())}
+
+
+def _manifest(name: str, files: Dict[str, bytes], sequence: int) -> dict:
     return {
         "format": PACKAGE_FORMAT,
         "name": name,
         "prefix": _prefix(name),
-        "files": {path: {"sha256": _sha256(data), "size": len(data)} for path, data in sorted(files.items())},
+        "sequence": sequence,
+        "files": _file_meta(files),
     }
+
+
+def _next_sequence(target: Path, files: Dict[str, bytes]) -> int:
+    """The owner's sequence for this signing (fabric G2). It rises by one whenever the package's files change, and stays
+    the same when they do not, so re-signing unchanged content keeps the sequence a boundary has already admitted."""
+    previous = target / "PACKAGE.json"
+    if not previous.exists():
+        return 1
+    old = json.loads(previous.read_bytes())
+    last = max(int(old.get("sequence", 0)), 1)
+    return last if old.get("files") == _file_meta(files) else last + 1
 
 
 def sign_packages(repo: Path, keys_dir: Path, packages_dir: Path) -> None:
@@ -124,9 +145,9 @@ def sign_packages(repo: Path, keys_dir: Path, packages_dir: Path) -> None:
         key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
         if not isinstance(key, Ed25519PrivateKey):
             raise PackageError(f"{key_path} is not Ed25519")
-        manifest_bytes = canonical(_manifest(name, files))
         target = packages_dir / name
         target.mkdir(parents=True, exist_ok=True)
+        manifest_bytes = canonical(_manifest(name, files, _next_sequence(target, files)))
         (target / "PACKAGE.json").write_bytes(manifest_bytes)
         (target / "PACKAGE.sig").write_text(base64.b64encode(key.sign(manifest_bytes)).decode() + "\n")
 

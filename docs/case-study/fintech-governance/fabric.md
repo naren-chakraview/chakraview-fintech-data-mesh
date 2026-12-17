@@ -116,6 +116,26 @@ boundary had refused.
 signed rule change activating by pull alone, the 503 while unconfirmed), and `make opa-containment` against the running
 stack: no container outside a boundary reaches any OPA, and OPA refuses writes without the boundary's token.
 
+## Finding: an owner's older package could be replayed in a newer bundle (G2)
+
+**Before.** The gate checked the bundle's revision: a lower revision was refused, a newer one was taken. A package is
+signed by its owner, but nothing recorded which of an owner's packages a boundary had admitted. So a bundle at revision
+7 could carry the domain's signed package from revision 5, with its old, valid signature, and the boundary would enforce
+the older rules.
+
+**After.** Each package carries a `sequence` that the signer raises whenever the package's files change, and keeps when
+they do not. A boundary keeps the highest sequence it has admitted for each package, with the digest of that package,
+in its state, and it survives a restart. A lower sequence is refused whatever the bundle revision. The same sequence with
+different bytes is refused too, because the owner signed two things under one number.
+
+**Checked.** `tests/unit/test_package_sequence.py` signs real packages with the domain's key: re-signing unchanged content
+keeps the sequence, a change raises it, an older package in a newer bundle is refused, a restarted boundary refuses at
+startup, two contents under one sequence are refused, and a higher sequence activates. With the check disabled three of
+these fail. Live, all five boundaries admitted revision 3 with the marks for all six packages persisted.
+
+**Residual.** A boundary's first admission of a package trusts the bundle's order, as it always did: it has no earlier
+high-water mark to compare with. The sequence is only as good as the owner's signer, which raises it on each change.
+
 ## The seam
 
 

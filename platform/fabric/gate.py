@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Callable, Dict, Optional, Tuple
 
 from .bundle import _sha256
-from .packages import PackageError, anchors_from_dir, contracts, load_anchor, verify_packages
+from .packages import PackageError, anchors_from_dir, contracts, load_anchor, package_prefix, verify_packages
 from .verify import BundleError, load_bundle
 
 STATE_NAME = "admitted.json"
@@ -84,6 +84,8 @@ class Admitted:
     domain: str
     confirmed_at: str  # ISO time the fabric last confirmed this bundle (a good pull, or the last good admission)
     files: Dict[str, str] = field(repr=False)  # path -> sha256, as the admitted manifest lists them
+    # name -> {"sequence", "sha256" of its PACKAGE.json}: each owner's signed package in this bundle (fabric G2)
+    packages: Dict[str, dict] = field(default_factory=dict, repr=False)
 
     def identity(self) -> dict:
         return {"revision": self.revision, "manifest_sha256": self.manifest_sha256}
@@ -229,7 +231,7 @@ class FabricGate:
         try:
             manifest, contents = load_bundle(root, self._fabric_key())
             pinned = {name: key for name, key in anchors_from_dir(self.anchors_dir).items() if name != "fabric"}
-            verify_packages(contents, pinned)
+            verified = verify_packages(contents, pinned)
         except (BundleError, PackageError) as exc:
             raise BundleRefused(f"{source} bundle refused: {exc}") from exc
         revision = manifest["revision"]
@@ -240,6 +242,11 @@ class FabricGate:
             domain=self.domain,
             confirmed_at=confirmed_at,
             files={path: meta["sha256"] for path, meta in manifest["files"].items()},
+            packages={
+                name: {"sequence": int(package.get("sequence", 0)),
+                       "sha256": _sha256(contents[f"{package_prefix(name)}PACKAGE.json"])}
+                for name, package in verified.items()
+            },
         )
         try:
             self._refuse_local_drift(contents)
@@ -273,6 +280,7 @@ class FabricGate:
 
     def _order(self, candidate: Admitted, last: Optional[dict]) -> str:
         """Compare the candidate with the running revision. Returns "newer", or "same" when the digest is the same."""
+        self._check_package_sequences(candidate, (last or {}).get("packages", {}))
         if last is None or candidate.revision > last["revision"]:
             return "newer"
         if candidate.revision < last["revision"]:
@@ -284,6 +292,24 @@ class FabricGate:
         raise RollbackRefused(
             f"revision {candidate.revision} was admitted with different content: refusing a rewritten bundle",
             revision=candidate.revision)
+
+    @staticmethod
+    def _check_package_sequences(candidate: Admitted, marks: Dict[str, dict]) -> None:
+        """An owner's package never goes back, even inside a newer bundle (fabric G2). A lower sequence than the one this
+        boundary admitted is refused. The same sequence with different bytes is refused too: the owner signed two things
+        under one number."""
+        for name, mark in sorted(marks.items()):
+            now = candidate.packages.get(name)
+            if now is None:
+                continue  # a package the bundle does not carry is not a rollback; the anchors keep every owner present
+            if now["sequence"] < mark["sequence"]:
+                raise RollbackRefused(
+                    f"{name}: package sequence {now['sequence']} is older than the admitted {mark['sequence']}",
+                    revision=candidate.revision)
+            if now["sequence"] == mark["sequence"] and now["sha256"] != mark["sha256"]:
+                raise RollbackRefused(
+                    f"{name}: package sequence {now['sequence']} was admitted with different content",
+                    revision=candidate.revision)
 
     def _activate(self, candidate: Admitted, root: Path, policy: Dict[str, bytes]) -> None:
         """Make the candidate the running bundle: OPA first, then the copy, the record, and the swap in one assignment."""
@@ -305,9 +331,11 @@ class FabricGate:
 
     def _record(self, admitted: Admitted) -> None:
         self.state_dir.mkdir(parents=True, exist_ok=True)
+        # The high-water marks: the checks have already refused any lower sequence, so the candidate's values are the max.
+        marks = {**(self._last_state() or {}).get("packages", {}), **admitted.packages}
         _atomic_write(self.state_dir / STATE_NAME, json.dumps({
             "revision": admitted.revision, "manifest_sha256": admitted.manifest_sha256,
-            "confirmed_at": admitted.confirmed_at,
+            "confirmed_at": admitted.confirmed_at, "packages": marks,
         }, sort_keys=True).encode())
 
     def _keep_verified_copy(self, root: Path) -> None:
