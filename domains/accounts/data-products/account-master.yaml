@@ -34,6 +34,10 @@ sla:
     value: 100
     unit: percent
 
+# Agents: none. accounts/account-master.rego names no agent, so a delegated agent is refused on this product.
+allow_agents: []
+agent_writes: {propose: false, direct_columns: []}
+
 access_policy:
   default: deny
   approval_required: true
