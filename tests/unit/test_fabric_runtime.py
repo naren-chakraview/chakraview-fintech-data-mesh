@@ -47,6 +47,10 @@ def world(tmp_path):
     policy_root = tmp_path / "policy"
     shutil.copytree(REPO / "platform/governance", policy_root / "platform/governance")
     shutil.copytree(REPO / "domains", policy_root / "domains")
+    # The trust and gateways the boundary reads from its mounts (fabric G3): the bundle's copies must match them.
+    shutil.copytree(REPO / "platform/lineage/trust-config", policy_root / "platform/lineage/trust-config")
+    (policy_root / "tools/dev-gateway/out").mkdir(parents=True)
+    shutil.copy(REPO / "tools/dev-gateway/out/gateways.json", policy_root / "tools/dev-gateway/out/gateways.json")
     return {"bundle": bundle, "state": tmp_path / "state", "status": tmp_path / "status",
             "policy_root": policy_root, "tmp": tmp_path}
 
@@ -251,7 +255,7 @@ def test_a_stale_boundary_refuses_data_reads_with_503_before_anything_else(world
             lineage_trust_dir=REPO / "platform/lineage/trust-config",
             policy_root=REPO, idp_jwks_url="http://idp.invalid/jwks", idp_issuer="http://idp.invalid",
             idp_audience="data-mesh", fuseki_endpoints={}, grant_store="memory",
-            delegation_trust_dir=REPO / "platform/delegation/trust-config", proposal_state_dir=world["tmp"] / "props",
+            delegation_trust_dir=REPO / "tools/dev-gateway/out", proposal_state_dir=world["tmp"] / "props",
             writer_key_path=world["tmp"] / "no-key", boundary_spiffe_id="spiffe://test/ns/risk-compliance/sa/boundary",
             loopback_port=8080,
             fabric=FabricPaths(bundle_dir=world["bundle"], anchors_dir=ANCHORS, state_dir=world["state"],

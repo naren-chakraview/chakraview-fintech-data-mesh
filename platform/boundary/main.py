@@ -218,6 +218,7 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
         gate = FabricGate(bundle_dir=settings.fabric.bundle_dir, anchors_dir=settings.fabric.anchors_dir,
                           state_dir=settings.fabric.state_dir, domain=settings.domain,
                           policy_root=settings.policy_root, status_dir=settings.fabric.status_dir,
+                          trust_dir=settings.lineage_trust_dir, delegation_dir=settings.delegation_trust_dir,
                           max_staleness_seconds=settings.fabric.max_staleness_seconds,
                           # OPA loads the verified policy from the bundle and must confirm it (fabric G1b). Tests may
                           # pass their own sync; the default is this boundary's loopback OPA.
