@@ -38,10 +38,10 @@ def test_the_bundle_carries_every_section_the_fabric_distributes():
     assert "ontology/fintech-core.ttl" in files
     assert any(path.startswith("ontology/shapes/") for path in files)
     assert json.loads(files["ontology/version.json"]) == {"core": "1.0.0"}
-    assert "identity/params.json" in files
+    assert "ontology/identity-params.json" in files  # the shared core's identity parameters (G5)
     assert "trust/producers.json" in files
-    assert "delegation/agents.json" in files
     assert "delegation/gateways.json" in files
+    assert "delegation/agents.json" not in files  # no boundary enforces the registry, so the bundle does not carry it (G5)
     for domain in DOMAINS:
         assert any(path.startswith(f"domains/{domain}/") and path.endswith(".rego") for path in files), domain
 
@@ -137,8 +137,9 @@ def test_the_trust_directory_carries_public_keys_only():
         assert all("d" not in key for key in gateway["jwks"]["keys"]), gateway["issuer"]  # no RSA private part
 
 
-def test_the_agent_registry_names_agents_and_their_roles_only():
-    registry = json.loads(collect(REPO)["delegation/agents.json"])
+def test_the_core_is_one_signed_package_under_its_own_prefix():
+    files = collect(REPO)
+    manifest = json.loads(files["ontology/PACKAGE.json"])
 
-    assert {a["name"] for a in registry["agents"]} == {"risk-review-agent", "onboarding-agent"}
-    assert all(set(a) == {"name", "spiffe_id", "may_act_for_roles"} for a in registry["agents"])
+    assert manifest["name"] == "core" and manifest["prefix"] == "ontology/"
+    assert set(manifest["files"]) == {p for p in files if p.startswith("ontology/") and not p.startswith("ontology/PACKAGE.")}

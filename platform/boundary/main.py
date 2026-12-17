@@ -24,6 +24,7 @@ from shared.identity import Principal
 from delegation import DelegationError, GatewayTrust, JtiCache, load_gateway_trusts, verify_forwarded
 from proposals.payload import PayloadError
 from proposals.writer import GovernedWriter, ProposalConflict, ProposalNotFound
+from fabric.core import identity_params
 from fabric.gate import FabricGate, max_staleness_from_env, pull_interval_from_env
 from fabric.outbox import Outbox
 
@@ -219,6 +220,7 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
                           state_dir=settings.fabric.state_dir, domain=settings.domain,
                           policy_root=settings.policy_root, status_dir=settings.fabric.status_dir,
                           trust_dir=settings.lineage_trust_dir, delegation_dir=settings.delegation_trust_dir,
+                          expected_identity=identity_params(settings.idp_issuer, settings.idp_audience),
                           max_staleness_seconds=settings.fabric.max_staleness_seconds,
                           # OPA loads the verified policy from the bundle and must confirm it (fabric G1b). Tests may
                           # pass their own sync; the default is this boundary's loopback OPA.

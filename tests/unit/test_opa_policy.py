@@ -161,6 +161,7 @@ def _domain_signed_change(tmp_path, addition: bytes) -> dict:
     repo = tmp_path / "repo"
     shutil.copytree(REPO / "domains", repo / "domains")
     shutil.copytree(REPO / "platform/governance", repo / "platform/governance")
+    shutil.copytree(REPO / "semantics", repo / "semantics")
     rule = repo / POLICY_FILE
     rule.write_bytes(rule.read_bytes() + addition)
     packages = tmp_path / "packages"  # the owner signs over its own previous package, so the sequence rises (fabric G2)
@@ -283,7 +284,7 @@ def test_a_boundary_whose_OPA_stops_serving_the_policy_returns_503_with_no_data(
     settings = Settings(
         domain=DOMAIN, domains_dir=REPO / "domains", fixtures_dir=REPO / "platform/boundary/fixtures",
         lineage_dir=REPO / "platform/lineage/attestations", lineage_trust_dir=REPO / "platform/lineage/trust-config",
-        policy_root=REPO, idp_jwks_url="http://idp.invalid/jwks", idp_issuer="http://idp.invalid",
+        policy_root=REPO, idp_jwks_url="http://idp.invalid/jwks", idp_issuer="http://dev-idp:8090",
         idp_audience="data-mesh", fuseki_endpoints={}, grant_store="memory",
         delegation_trust_dir=REPO / "tools/dev-gateway/out", proposal_state_dir=tmp_path / "props",
         writer_key_path=tmp_path / "no-key", boundary_spiffe_id="spiffe://test/ns/risk-compliance/sa/boundary",

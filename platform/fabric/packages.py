@@ -17,6 +17,8 @@ import json
 from pathlib import Path
 from typing import Dict, Optional
 
+from .core import CORE_PREFIX, core_files
+
 import yaml
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
@@ -29,6 +31,7 @@ FABRIC_DIR = Path(__file__).resolve().parent
 DEFAULT_PACKAGES = FABRIC_DIR / "packages"
 DEFAULT_KEYS = FABRIC_DIR / "keys"
 PLATFORM = "platform"
+CORE = "core"  # the shared core: the ontology, its shapes and the identity parameters (fabric G5), its own steward key
 
 
 def _sha256(data: bytes) -> str:
@@ -100,7 +103,11 @@ def policy_files(repo: Path) -> Dict[str, bytes]:
 
 
 def _prefix(name: str) -> str:
-    return "guardrails/" if name == PLATFORM else f"domains/{name}/"
+    if name == PLATFORM:
+        return "guardrails/"
+    if name == CORE:
+        return CORE_PREFIX
+    return f"domains/{name}/"
 
 
 def package_prefix(name: str) -> str:
@@ -134,14 +141,16 @@ def _next_sequence(target: Path, files: Dict[str, bytes]) -> int:
 
 
 def sign_packages(repo: Path, keys_dir: Path, packages_dir: Path) -> None:
-    """Sign the platform guardrails and each domain's policy. Writes <packages_dir>/<name>/PACKAGE.json and .sig."""
+    """Sign the platform guardrails, the shared core, and each domain's policy. Writes <packages_dir>/<name>/PACKAGE.json
+    and .sig."""
     keys_dir, packages_dir = Path(keys_dir), Path(packages_dir)
-    everything = policy_files(repo)
-    names = [PLATFORM] + sorted({path.split("/")[1] for path in everything if path.startswith("domains/")})
+    everything = {**policy_files(repo), **core_files(repo)}
+    names = [PLATFORM, CORE] + sorted({path.split("/")[1] for path in everything if path.startswith("domains/")})
     for name in names:
         prefix = _prefix(name)
         files = {path: data for path, data in everything.items() if path.startswith(prefix)}
-        key_path = keys_dir / "platform.key" if name == PLATFORM else keys_dir / "domains" / f"{name}.key"
+        key_path = (keys_dir / "platform.key" if name == PLATFORM else keys_dir / "core.key" if name == CORE
+                    else keys_dir / "domains" / f"{name}.key")
         key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
         if not isinstance(key, Ed25519PrivateKey):
             raise PackageError(f"{key_path} is not Ed25519")

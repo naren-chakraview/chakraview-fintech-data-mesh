@@ -26,7 +26,7 @@ def _ensure(private_path: Path) -> Ed25519PrivateKey:
 
 
 def main() -> None:
-    signers = {"fabric": KEYS / "fabric.key", "platform": KEYS / "platform.key"}
+    signers = {"fabric": KEYS / "fabric.key", "platform": KEYS / "platform.key", "core": KEYS / "core.key"}
     signers.update({domain: KEYS / "domains" / f"{domain}.key" for domain in DOMAINS})
     anchors = KEYS / "anchors"
     anchors.mkdir(parents=True, exist_ok=True)

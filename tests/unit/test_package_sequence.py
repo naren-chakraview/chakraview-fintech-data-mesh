@@ -40,6 +40,7 @@ def _sign(tmp: Path, addition: bytes = b"") -> dict:
     if not repo.exists():
         shutil.copytree(REPO / "domains", repo / "domains")
         shutil.copytree(REPO / "platform/governance", repo / "platform/governance")
+        shutil.copytree(REPO / "semantics", repo / "semantics")
     rule = repo / RULE
     base = (REPO / RULE).read_bytes()
     rule.write_bytes(base + addition)
