@@ -155,6 +155,28 @@ nothing enforces it yet.
 not hold is refused, and matching mounts admit. With the comparison removed, two of these fail. Live: all five boundaries
 admit the bundle, and `make trust-smoke` passes.
 
+## Finding: the agents still shared a network with the storage (G4)
+
+**Before.** The two agents stayed on `internal`, with Postgres, MinIO, the Iceberg catalog, Elasticsearch (the boundaries'
+audit index, with security disabled), discovery and the gateway. The OPA finding was closed, but an agent could still
+edit or delete audit records in Elasticsearch. The fabric's reconciliation against the hash-chained outboxes would report
+the change, so it was detected, not prevented.
+
+**After.** The agents are on their own network, `agents`. Only the five boundaries' mTLS listeners and the dev IdP (which
+issues the agents' tokens) join it. The onboarding agent no longer holds `FINTECH_IRI_KEY`: `make trust-keys` mints the
+two customers' IRIs with the boundaries' key and writes them into the onboarding certificate directory, and the mock
+reads them from there.
+
+**Checked.** `tests/unit/test_compose_doors.py` fails CI if an agent is on any network but `agents`, if storage, the
+audit index, discovery, the gateway or Fuseki joins `agents`, or if the onboarding agent has the IRI key. `make
+agent-network` checks the running stack from each agent's network: Postgres, MinIO, the Iceberg catalog, Elasticsearch,
+discovery, the gateway and Fuseki are unreachable, and the IdP and the boundaries' listeners are reachable.
+
+**Residual.** The agents' network is the one place an agent can reach. A boundary's `:8444` listener is reachable from
+it by design, and a token from the IdP is the only credential an agent holds. The live check runs a probe container on
+the agent's network with the agent's image, because the agents are one-shot and their own network namespace is released
+when they exit.
+
 ## The seam
 
 

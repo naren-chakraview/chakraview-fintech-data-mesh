@@ -20,8 +20,6 @@ from typing import List, Tuple
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from shared.semantic.identity import mint_customer_iri  # noqa: E402
-
 INTAKE = "accounts.customer-intake"
 ONBOARD = "spiffe://chakracommerce.com/ns/agents/sa/onboarding-agent"
 CUSTOMER = "ada@customer.test"
@@ -53,8 +51,11 @@ def intake(customer_iri: str) -> dict:
 
 def run(channel) -> List[Tuple[str, int, str]]:
     """The fixed script. Returns (step, status, outcome-or-detail) for each step, in order."""
-    acting = mint_customer_iri(CUSTOMER, KYC)
-    records = {OWN: acting, OTHER: mint_customer_iri(OTHER_CUSTOMER, OTHER_KYC)}
+    # The two customers' IRIs, minted by make trust-keys (tools/dev-gateway/make_config.py) with the boundaries' key. The
+    # agent holds the IRIs, never the key (fabric minor).
+    iris = json.loads(Path(os.environ.get("CUSTOMER_IRIS_FILE", "/certs/customer-iris.json")).read_text())
+    acting = iris["acting"]
+    records = {OWN: acting, OTHER: iris["other"]}
     results = []
     for step, which, _ in STEPS:
         record = records[which]
