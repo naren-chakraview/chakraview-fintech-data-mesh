@@ -67,11 +67,14 @@ agent-test:
 agent-demo:
 	for d in examples/agent-gaps/demo_*.py; do python3 $$d || exit 1; done
 
+DOMAINS := accounts counterparties market-data risk-compliance transactions
+DOMAIN_SERVICES := $(foreach d,$(DOMAINS),opa-$(d) boundary-$(d) boundary-$(d)-zt)
+
 agent-up:
-	docker compose up -d --build postgres opa dev-idp elasticsearch boundary boundary-zt agent-zt
+	docker compose up -d --build postgres dev-idp elasticsearch $(DOMAIN_SERVICES) agent-zt
 
 agent-grants:
-	docker compose exec -T boundary python - < tools/dev-gateway/grant_agent.py
+	docker compose exec -T boundary-risk-compliance python - < tools/dev-gateway/grant_agent.py
 
 agent-run:
 	docker compose up -d --force-recreate --no-deps agent agent-zt

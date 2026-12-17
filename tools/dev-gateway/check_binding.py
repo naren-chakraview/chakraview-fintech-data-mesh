@@ -15,7 +15,7 @@ import httpx
 AGENT_CERT = ("/certs/risk-review-agent.pem", "/certs/risk-review-agent.key")
 NOTEBOOK_CERT = ("/certs-notebook/notebook.pem", "/certs-notebook/notebook.key")
 CA = "/certs/ca.pem"
-BOUNDARY = "spiffe://chakracommerce.com/ns/boundary/sa/boundary"
+BOUNDARY = "spiffe://chakracommerce.com/ns/risk-compliance/sa/boundary"  # the risk-compliance boundary
 PATH = "/products/risk-compliance.risk-scores/rows?columns=customer_iri&purpose=risk-review"
 
 
@@ -30,7 +30,7 @@ def delegated_token() -> str:
 
 
 def call(cert, token: str) -> httpx.Response:
-    client = httpx.Client(base_url="https://boundary:8444", cert=cert, verify=CA, timeout=10)
+    client = httpx.Client(base_url="https://boundary-risk-compliance:8444", cert=cert, verify=CA, timeout=10)
     return client.get(PATH, headers={"X-SPIFFE-OBO-Token": token})
 
 

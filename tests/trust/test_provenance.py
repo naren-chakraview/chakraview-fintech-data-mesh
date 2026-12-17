@@ -28,7 +28,7 @@ def test_verified_snapshot_is_readable_for_a_provenance_required_product(stack):
 def test_tampered_snapshot_is_refused_and_audited(stack, tmp_path):
     original = (REPO / "platform/boundary/fixtures" / f"{ACCOUNTS}.json").read_bytes()
     (tmp_path / f"{ACCOUNTS}.json").write_bytes(original.replace(b"ACC-1001", b"ACC-9999"))
-    services = stack.boundary_app.state.services
+    services = stack.services(ACCOUNTS)
     saved = services.reader
     services.reader = FixtureReader(tmp_path)
     try:

@@ -3,7 +3,7 @@ gateway signed, and gives the agent no more than the person, the agent's capabil
 
 from datetime import timedelta
 
-from shared.testing.harness import AGENT_SPIFFE_ID, WORKLOADS, TrustStack
+from shared.testing.harness import AGENT_SPIFFE_ID, WORKLOADS, TrustStack, domain_of
 
 RISK = "risk-compliance.risk-scores"
 ACCOUNTS = "accounts.account-master"
@@ -20,7 +20,7 @@ def agent_grant(stack: TrustStack, *, columns, workload=AGENT_SPIFFE_ID, purpose
 
 
 def delegated_read(stack: TrustStack, columns: str, *, purpose=PURPOSE, product=RISK, chain=(AGENT_SPIFFE_ID,)):
-    headers = stack.delegated_headers(SUBJECT, ROLES, list(chain))
+    headers = stack.delegated_headers(SUBJECT, ROLES, list(chain), domain=domain_of(product))
     return stack.boundary().get(f"/products/{product}/rows?columns={columns}&purpose={purpose}", headers=headers)
 
 

@@ -203,7 +203,9 @@ def test_evaluate_access_uses_verified_caller(monkeypatch):
         return Decision(allow=True, requires_approval=False)
 
     import backend.opa_client as client_module
+    from boundary.policy import OpaUrls
     monkeypatch.setattr(client_module, "decide", fake_decide)
+    client_module.configure_opa({"accounts": OpaUrls.for_base("http://opa-accounts:8181")})
     from shared.identity import Caller
     from shared.identity.tokens import Principal
 
@@ -214,3 +216,17 @@ def test_evaluate_access_uses_verified_caller(monkeypatch):
     assert seen["principal"] == {"subject": "s", "roles": ["analyst"]}
     assert seen["workload"] == {"spiffe_id": WORKLOAD}
     assert seen["product"]["id"] == "accounts.account-master"
+
+
+def test_access_decision_is_refused_when_the_domain_has_no_opa(monkeypatch):
+    """Fail closed: a product whose domain has no configured OPA is never decided against another domain's policy."""
+    import backend.opa_client as client_module
+    from boundary.policy import OPAError
+    from shared.identity import Caller
+    from shared.identity.tokens import Principal
+    client_module.configure_opa({})
+    caller = Caller(principal=Principal(subject="s", roles=frozenset({"analyst"})), spiffe_id=WORKLOAD)
+    import asyncio
+    import pytest
+    with pytest.raises(OPAError):
+        asyncio.run(evaluate_access(caller, PII, "request_access"))

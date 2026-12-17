@@ -14,7 +14,7 @@ from shared.governance.products import CLASSIFICATION_ORDER, column_classificati
 from shared.identity import Caller
 
 from .ledger import ReadLedger
-from .policy import Decision
+from .policy import Decision, OpaUrls
 from .reader import FixtureReader
 from .sparql import (PII_PREDICATE_NAMES, QueryParseError, ReadOnlyViolation, forward_read,
                      parse_read_only, pattern_predicates, projected_predicates)
@@ -42,6 +42,7 @@ class Services:
     sparql_endpoints: Dict[str, str] = field(default_factory=dict)
     sparql_transport: object = None
     ledger: ReadLedger = field(default_factory=ReadLedger)
+    opa: OpaUrls = field(default_factory=OpaUrls.from_env)
 
 
 def _base_input(caller: Caller, product: dict, action: str, columns: Optional[List[str]] = None,
@@ -151,13 +152,13 @@ def _policy_for(product: dict, product_id: str) -> ColumnMaskingPolicy:
     return policy
 
 
-def _strategy_decider(base_input: dict):
+def _strategy_decider(base_input: dict, url: str):
     async def decide_strategy(column: str, classification: Optional[str]) -> str:
         return await opa_decide_strategy({
             **base_input,
             "column": column,
             "column_classification": classification,
-        })
+        }, url=url)
     return decide_strategy
 
 
@@ -190,7 +191,7 @@ async def read_rows(services: Services, caller: Caller, product_id: str,
         user_id=caller.principal.subject,
         user_role=",".join(sorted(caller.principal.roles)) or "none",
         policy=_policy_for(product, product_id),
-        decide_strategy=_strategy_decider(base),
+        decide_strategy=_strategy_decider(base, services.opa.masking),
         write_audit=services.audit,
         extra_audit={
             "action": "read",
@@ -325,7 +326,7 @@ async def read_sparql(services: Services, caller: Caller, product_id: str,
         user_id=caller.principal.subject,
         user_role=",".join(sorted(caller.principal.roles)) or "none",
         policy=policy,
-        decide_strategy=_strategy_decider(base),
+        decide_strategy=_strategy_decider(base, services.opa.masking),
         write_audit=services.audit,
         extra_audit={
             "action": "read",

@@ -9,10 +9,36 @@ from typing import Optional
 import httpx
 
 DEFAULT_OPA_DECISION_URL = "http://opa:8181/v1/data/data_mesh/access"
+DEFAULT_OPA_MASKING_URL = "http://opa:8181/v1/data/data_mesh/access/masking_strategy"
+DEFAULT_OPA_WRITE_URL = "http://opa:8181/v1/data/data_mesh/access/write_outcome"
 
 
 class OPAError(Exception):
     """OPA gave no valid decision. The caller must deny."""
+
+
+@dataclass(frozen=True)
+class OpaUrls:
+    """The three OPA endpoints one boundary asks. Each boundary holds its own, so several boundaries can run in one
+    process, each deciding against its own domain's OPA. `from_env` is the single-process default."""
+
+    decision: str
+    write: str
+    masking: str
+
+    @classmethod
+    def from_env(cls) -> "OpaUrls":
+        return cls(
+            decision=os.getenv("OPA_DECISION_URL", DEFAULT_OPA_DECISION_URL),
+            write=os.getenv("OPA_WRITE_URL", DEFAULT_OPA_WRITE_URL),
+            masking=os.getenv("OPA_MASKING_URL", DEFAULT_OPA_MASKING_URL),
+        )
+
+    @classmethod
+    def for_base(cls, base: str) -> "OpaUrls":
+        """From one OPA base URL, such as http://opa-accounts:8181."""
+        root = f"{base.rstrip('/')}/v1/data/data_mesh/access"
+        return cls(decision=root, write=f"{root}/write_outcome", masking=f"{root}/masking_strategy")
 
 
 @dataclass(frozen=True)
@@ -29,7 +55,7 @@ async def decide(
 ) -> Decision:
     """Evaluate data_mesh/access. Anything other than two booleans is an error, never a default.
 
-    The URL is read from OPA_DECISION_URL at call time, so a process can point at its own OPA.
+    With no url, the URL is read from OPA_DECISION_URL at call time. A boundary always passes its own URL.
     """
     url = url or os.getenv("OPA_DECISION_URL", DEFAULT_OPA_DECISION_URL)
     try:
@@ -80,7 +106,6 @@ def policy_revisions(policy_root: Path, product_policy_files: dict) -> dict:
 
 
 WRITE_OUTCOMES = ("direct", "requires_owner_review", "requires_subject_consent", "forbidden", "refused_pii")
-DEFAULT_OPA_WRITE_URL = "http://opa:8181/v1/data/data_mesh/access/write_outcome"
 
 
 async def decide_write_outcome(

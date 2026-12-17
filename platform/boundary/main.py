@@ -5,7 +5,8 @@ Run: uvicorn --factory boundary.main:get_app --app-dir platform
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import List, Optional
 
@@ -16,6 +17,7 @@ from pydantic import BaseModel
 from governance.enforce import OPAError as MaskingOPAError
 from governance.enforce import elasticsearch_write_audit
 from shared.governance.grants import GrantStore, MemoryGrantStore, PostgresGrantStore, utc_now
+from shared.identity.spiffe import boundary_signer, boundary_spiffe_id
 from shared.governance.products import load_products
 from shared.identity import AuthError, Caller, CallerVerifier, JWKSCache
 from shared.identity import Principal
@@ -31,19 +33,19 @@ from . import proposals as governed
 from .ledger import ReadLedger
 from .lineage_check import make_lineage_check
 from .pipeline import Denied, Services, read_aggregate, read_rows, read_sparql
-from .policy import OPAError, decide, policy_revisions
+from .policy import OPAError, OpaUrls, decide, policy_revisions
 from .reader import FixtureReader
 from .sparql import UpstreamError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LOOPBACK_HOST = "127.0.0.1"
+NOT_SERVED = "this boundary does not serve this product"
 PRODUCT_WITH_PROPOSALS = "risk-compliance.risk-review-notes"
-WRITER_SPIFFE_ID = "spiffe://chakracommerce.com/ns/boundary/sa/governed-writer"
-WRITER_KEYID = "governed-writer"
 
 
 @dataclass(frozen=True)
 class Settings:
+    domain: str  # the one domain this boundary serves; every other product is refused
     domains_dir: Path
     fixtures_dir: Path
     lineage_dir: Path
@@ -59,10 +61,13 @@ class Settings:
     writer_key_path: Path
     boundary_spiffe_id: str
     loopback_port: int
+    opa: OpaUrls = field(default_factory=OpaUrls.from_env)
 
     @classmethod
     def from_env(cls) -> "Settings":
+        domain = os.environ["DOMAIN"]
         return cls(
+            domain=domain,
             domains_dir=Path(os.getenv("DOMAINS_DIR", REPO_ROOT / "domains")),
             fixtures_dir=Path(os.getenv("FIXTURES_DIR", REPO_ROOT / "platform/boundary/fixtures")),
             lineage_dir=Path(os.getenv("LINEAGE_DIR", REPO_ROOT / "platform/lineage/attestations")),
@@ -78,9 +83,11 @@ class Settings:
             grant_store=os.getenv("GRANT_STORE", "postgres"),
             delegation_trust_dir=Path(os.getenv("DELEGATION_TRUST_DIR", REPO_ROOT / "platform/delegation/trust-config")),
             proposal_state_dir=Path(os.getenv("PROPOSAL_STATE_DIR", REPO_ROOT / "platform/proposals/state")),
-            writer_key_path=Path(os.getenv("PROPOSAL_SIGNING_KEY", REPO_ROOT / "platform/lineage/keys/governed-writer.key")),
-            boundary_spiffe_id=os.getenv("BOUNDARY_SPIFFE_ID", "spiffe://chakracommerce.com/ns/boundary/sa/boundary"),
+            writer_key_path=Path(os.getenv(
+                "PROPOSAL_SIGNING_KEY", REPO_ROOT / "platform/lineage/keys" / f"{boundary_signer(domain)[0]}.key")),
+            boundary_spiffe_id=os.getenv("BOUNDARY_SPIFFE_ID", boundary_spiffe_id(domain)),
             loopback_port=int(os.getenv("LOOPBACK_PORT", "8080")),
+            opa=OpaUrls.from_env(),
         )
 
 
@@ -108,14 +115,15 @@ def build_writer(settings: Settings, clock, *, product_id: str = PRODUCT_WITH_PR
     """The governed writer for the review-notes product, or None when its signing key is not provisioned."""
     if not settings.writer_key_path.exists():
         return None
+    keyid, producer = boundary_signer(settings.domain)
     return GovernedWriter(
         product_id=product_id,
         snapshot_dir=settings.fixtures_dir,
         attestation_dir=settings.lineage_dir,
         history_dir=settings.proposal_state_dir / "history",
         private_key_pem=settings.writer_key_path.read_bytes(),
-        keyid=WRITER_KEYID,
-        producer_spiffe_id=WRITER_SPIFFE_ID,
+        keyid=keyid,
+        producer_spiffe_id=producer,
         clock=clock,
     )
 
@@ -127,6 +135,7 @@ def build_direct_writers(settings: Settings, clock, products: dict) -> dict:
     if not settings.writer_key_path.exists():
         return {}
     writers = {}
+    keyid, producer = boundary_signer(settings.domain)
     for product_id, product in products.items():
         if "write_kind" not in product or product_id == PRODUCT_WITH_PROPOSALS:
             continue
@@ -140,8 +149,8 @@ def build_direct_writers(settings: Settings, clock, products: dict) -> dict:
             attestation_dir=settings.lineage_dir,
             history_dir=settings.proposal_state_dir / "history",
             private_key_pem=settings.writer_key_path.read_bytes(),
-            keyid=WRITER_KEYID,
-            producer_spiffe_id=WRITER_SPIFFE_ID,
+            keyid=keyid,
+            producer_spiffe_id=producer,
             clock=clock,
             columns=columns,
             seed_dir=settings.fixtures_dir,
@@ -150,16 +159,19 @@ def build_direct_writers(settings: Settings, clock, products: dict) -> dict:
 
 
 def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
-               decide_fn=decide, audit=elasticsearch_write_audit,
+               decide_fn=None, audit=elasticsearch_write_audit,
                clock=utc_now, sparql_transport=None, jwks_fetch=None,
                gateway_trusts: Optional[List[GatewayTrust]] = None, writer: Optional[GovernedWriter] = None,
                writers: Optional[dict] = None, limits: Optional[governed.Limits] = None) -> FastAPI:
-    products = load_products(settings.domains_dir)
+    # One boundary, one domain: the products of every other domain are not loaded here at all.
+    products = {pid: p for pid, p in load_products(settings.domains_dir).items() if p["domain"] == settings.domain}
+    if decide_fn is None:
+        decide_fn = partial(decide, url=settings.opa.decision)
     if gateway_trusts is None:
         gateways_file = settings.delegation_trust_dir / "gateways.json"
         gateway_trusts = load_gateway_trusts(gateways_file) if gateways_file.exists() else []
     jti_cache = JtiCache()
-    if writer is None:
+    if writer is None and PRODUCT_WITH_PROPOSALS in products:
         writer = build_writer(settings, clock)
     writers = dict(writers or {})
     if writer is not None:
@@ -195,6 +207,7 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
         sparql_endpoints=settings.fuseki_endpoints,
         sparql_transport=sparql_transport,
         ledger=ledger,
+        opa=settings.opa,
     )
     cache_args = {"fetch": jwks_fetch} if jwks_fetch is not None else {}
     verifier = CallerVerifier(
@@ -266,12 +279,19 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
         except Exception as exc:  # any failure leaves the product unchanged and says so
             raise handle(exc) from exc
 
+    def _serves(product_id: str) -> None:
+        """A product of another domain is refused here, with the same answer as a product that does not exist."""
+        if product_id not in products:
+            raise HTTPException(status_code=404, detail=NOT_SERVED)
+
     def _writer_for(product_id: str) -> GovernedWriter:
+        _serves(product_id)
         if writer is None or product_id != writer.product_id:
             raise HTTPException(status_code=404, detail="this product takes no proposals")
         return writer
 
     def _any_writer_for(product_id: str) -> GovernedWriter:
+        _serves(product_id)
         target = writers.get(product_id)
         if target is None:
             raise HTTPException(status_code=404, detail="this product takes no writes")
@@ -360,6 +380,7 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
         purpose: str = Query(""),
     ):
         requested = [c for c in columns.split(",") if c]
+        _serves(product_id)
         purpose_or_400(purpose)
         try:
             return await read_rows(services, caller, product_id, requested, purpose)
@@ -375,6 +396,7 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
         group_by: str = Query(..., description="one public column"),
         purpose: str = Query(""),
     ):
+        _serves(product_id)
         purpose_or_400(purpose)
         try:
             return await read_aggregate(services, caller, product_id, group_by, purpose)
@@ -390,6 +412,7 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
         caller: Caller = Depends(get_caller),
         purpose: str = Query(""),
     ):
+        _serves(product_id)
         purpose_or_400(purpose)
         try:
             return await read_sparql(services, caller, product_id, body.query, purpose)

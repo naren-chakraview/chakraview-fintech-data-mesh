@@ -19,6 +19,11 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from lineage.attest import generate_signing_key, publish_attestation  # noqa: E402
 from lineage.producers import PRODUCERS  # noqa: E402
+from shared.identity.spiffe import boundary_signer  # noqa: E402
+
+# Every domain's boundary has its own signing key (fabric F1), whether or not it writes products yet: compose mounts
+# each one into its own boundary.
+DOMAINS = ["accounts", "counterparties", "market-data", "risk-compliance", "transactions"]
 
 FIXTURES = REPO_ROOT / "platform/boundary/fixtures"
 KEYS = REPO_ROOT / "platform/lineage/keys"
@@ -28,7 +33,8 @@ TRUST = REPO_ROOT / "platform/lineage/trust-config"
 
 def ensure_producer_keys() -> None:
     KEYS.mkdir(parents=True, exist_ok=True)
-    for key_name, _ in set(PRODUCERS.values()):
+    names = {key_name for key_name, _ in PRODUCERS.values()} | {boundary_signer(d)[0] for d in DOMAINS}
+    for key_name in sorted(names):
         if (KEYS / f"{key_name}.key").exists():
             continue
         private_pem, public_pem = generate_signing_key()
