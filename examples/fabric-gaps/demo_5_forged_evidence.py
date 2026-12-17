@@ -1,8 +1,9 @@
 """F7 demo 5, the fabric cannot forge evidence: a forged attestation and an edited audit record are both detected.
 
 Before: an attestation or an audit record could be changed, and nothing would say so.
-After:  a snapshot that does not match its signed attestation fails verification. An audit record edited in the store
-        is reported, and an entry edited in the evidence log breaks the chain.
+After:  a snapshot that does not match its signed attestation fails verification. An audit record edited in the
+        store is reported, an entry edited in the evidence log breaks the chain, and a line edited in a boundary's
+        outbox is reported.
 """
 
 import json
@@ -14,6 +15,7 @@ from cryptography.hazmat.primitives import serialization
 from _common import REPO, fabric_key, ok, section, show
 from fabric.attestations import report
 from fabric.evidence import EvidenceLog
+from fabric.outbox import Outbox, verify_outbox
 from lineage.attest import build_statement, sign_envelope
 from shared.identity.spiffe import boundary_signer
 
@@ -64,6 +66,22 @@ def main() -> None:
         show("evidence log, edited", "chain does not verify" if not result["ok"] else "still verifies (bug)")
         assert result["ok"] is False
         ok("an edited audit record is reported, and an edited log entry breaks the chain")
+
+        # The boundary's own outbox (F5): a line edited after it was shipped is reported, and a removed line is a gap.
+        outbox = Outbox(tmp / "outbox", "risk-compliance")
+        for n in range(1, 4):
+            outbox.append({"timestamp": f"2026-12-16T10:00:{n:02d}Z", "action": "read", "decision": "allow",
+                           "product": PRODUCT, "subject": f"s{n}"})
+        shipped = verify_outbox(outbox.path)
+        show("outbox, as shipped", f"{len(shipped.records)} lines, chain verifies" if shipped.ok else "problem (bug)")
+        assert shipped.ok
+        lines = outbox.path.read_text().splitlines()
+        lines[1] = lines[1].replace('"decision": "allow"', '"decision": "deny"')
+        outbox.path.write_text("\n".join(lines) + "\n")
+        edited = verify_outbox(outbox.path)
+        show("outbox, edited", f"{len(edited.problems)} problem(s): {edited.problems[0]['reason']}")
+        assert not edited.ok and edited.problems[0]["seq"] == 2
+        ok("an outbox line edited after shipping is reported and is not indexed")
 
 
 if __name__ == "__main__":

@@ -230,6 +230,12 @@ services:
       FABRIC_BUNDLE_DIR: /fabric/bundle
       FABRIC_ANCHORS_DIR: /fabric/anchors
       FABRIC_STATE_DIR: /state/fabric
+      # Pull the bundle every 60 seconds; keep enforcing through an outage (fabric F4). Admin listener: loopback only.
+      FABRIC_PULL_INTERVAL_SECONDS: "60"
+      FABRIC_STATUS_DIR: /fabric/status
+      ADMIN_PORT: "9100"
+      # Every audit record is also appended to this boundary's own hash-chained outbox (fabric F5).
+      FABRIC_OUTBOX_DIR: /outbox
       POLICY_ROOT: /app
       LINEAGE_DIR: /app/platform/lineage/attestations
       LINEAGE_TRUST_DIR: /app/platform/lineage/trust-config
@@ -252,6 +258,10 @@ services:
       - ./platform/fabric/out:/fabric/bundle:ro
       - ./platform/fabric/keys/anchors:/fabric/anchors:ro
       - fabric-state-accounts:/state/fabric
+      # Shared by the five boundaries (one file per domain): the fabric's drift report reads it (F4-5).
+      - fabric-status:/fabric/status
+      # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
+      - fabric-outbox-accounts:/outbox
     networks: [internal]
     depends_on:
       - opa-accounts
@@ -282,6 +292,12 @@ services:
       FABRIC_BUNDLE_DIR: /fabric/bundle
       FABRIC_ANCHORS_DIR: /fabric/anchors
       FABRIC_STATE_DIR: /state/fabric
+      # Pull the bundle every 60 seconds; keep enforcing through an outage (fabric F4). Admin listener: loopback only.
+      FABRIC_PULL_INTERVAL_SECONDS: "60"
+      FABRIC_STATUS_DIR: /fabric/status
+      ADMIN_PORT: "9100"
+      # Every audit record is also appended to this boundary's own hash-chained outbox (fabric F5).
+      FABRIC_OUTBOX_DIR: /outbox
       POLICY_ROOT: /app
       LINEAGE_DIR: /app/platform/lineage/attestations
       LINEAGE_TRUST_DIR: /app/platform/lineage/trust-config
@@ -304,6 +320,10 @@ services:
       - ./platform/fabric/out:/fabric/bundle:ro
       - ./platform/fabric/keys/anchors:/fabric/anchors:ro
       - fabric-state-counterparties:/state/fabric
+      # Shared by the five boundaries (one file per domain): the fabric's drift report reads it (F4-5).
+      - fabric-status:/fabric/status
+      # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
+      - fabric-outbox-counterparties:/outbox
     networks: [internal]
     depends_on:
       - opa-counterparties
@@ -334,6 +354,12 @@ services:
       FABRIC_BUNDLE_DIR: /fabric/bundle
       FABRIC_ANCHORS_DIR: /fabric/anchors
       FABRIC_STATE_DIR: /state/fabric
+      # Pull the bundle every 60 seconds; keep enforcing through an outage (fabric F4). Admin listener: loopback only.
+      FABRIC_PULL_INTERVAL_SECONDS: "60"
+      FABRIC_STATUS_DIR: /fabric/status
+      ADMIN_PORT: "9100"
+      # Every audit record is also appended to this boundary's own hash-chained outbox (fabric F5).
+      FABRIC_OUTBOX_DIR: /outbox
       POLICY_ROOT: /app
       LINEAGE_DIR: /app/platform/lineage/attestations
       LINEAGE_TRUST_DIR: /app/platform/lineage/trust-config
@@ -356,6 +382,10 @@ services:
       - ./platform/fabric/out:/fabric/bundle:ro
       - ./platform/fabric/keys/anchors:/fabric/anchors:ro
       - fabric-state-market-data:/state/fabric
+      # Shared by the five boundaries (one file per domain): the fabric's drift report reads it (F4-5).
+      - fabric-status:/fabric/status
+      # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
+      - fabric-outbox-market-data:/outbox
     networks: [internal]
     depends_on:
       - opa-market-data
@@ -386,6 +416,12 @@ services:
       FABRIC_BUNDLE_DIR: /fabric/bundle
       FABRIC_ANCHORS_DIR: /fabric/anchors
       FABRIC_STATE_DIR: /state/fabric
+      # Pull the bundle every 60 seconds; keep enforcing through an outage (fabric F4). Admin listener: loopback only.
+      FABRIC_PULL_INTERVAL_SECONDS: "60"
+      FABRIC_STATUS_DIR: /fabric/status
+      ADMIN_PORT: "9100"
+      # Every audit record is also appended to this boundary's own hash-chained outbox (fabric F5).
+      FABRIC_OUTBOX_DIR: /outbox
       POLICY_ROOT: /app
       LINEAGE_DIR: /app/platform/lineage/attestations
       LINEAGE_TRUST_DIR: /app/platform/lineage/trust-config
@@ -408,6 +444,10 @@ services:
       - ./platform/fabric/out:/fabric/bundle:ro
       - ./platform/fabric/keys/anchors:/fabric/anchors:ro
       - fabric-state-risk-compliance:/state/fabric
+      # Shared by the five boundaries (one file per domain): the fabric's drift report reads it (F4-5).
+      - fabric-status:/fabric/status
+      # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
+      - fabric-outbox-risk-compliance:/outbox
     networks: [internal, fuseki-risk]
     depends_on:
       - opa-risk-compliance
@@ -438,6 +478,12 @@ services:
       FABRIC_BUNDLE_DIR: /fabric/bundle
       FABRIC_ANCHORS_DIR: /fabric/anchors
       FABRIC_STATE_DIR: /state/fabric
+      # Pull the bundle every 60 seconds; keep enforcing through an outage (fabric F4). Admin listener: loopback only.
+      FABRIC_PULL_INTERVAL_SECONDS: "60"
+      FABRIC_STATUS_DIR: /fabric/status
+      ADMIN_PORT: "9100"
+      # Every audit record is also appended to this boundary's own hash-chained outbox (fabric F5).
+      FABRIC_OUTBOX_DIR: /outbox
       POLICY_ROOT: /app
       LINEAGE_DIR: /app/platform/lineage/attestations
       LINEAGE_TRUST_DIR: /app/platform/lineage/trust-config
@@ -460,6 +506,10 @@ services:
       - ./platform/fabric/out:/fabric/bundle:ro
       - ./platform/fabric/keys/anchors:/fabric/anchors:ro
       - fabric-state-transactions:/state/fabric
+      # Shared by the five boundaries (one file per domain): the fabric's drift report reads it (F4-5).
+      - fabric-status:/fabric/status
+      # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
+      - fabric-outbox-transactions:/outbox
     networks: [internal]
     depends_on:
       - opa-transactions
@@ -661,6 +711,12 @@ services:
 
 
 volumes:
+  fabric-status:
+  fabric-outbox-accounts:
+  fabric-outbox-counterparties:
+  fabric-outbox-market-data:
+  fabric-outbox-risk-compliance:
+  fabric-outbox-transactions:
   fabric-state-accounts:
   fabric-state-counterparties:
   fabric-state-market-data:

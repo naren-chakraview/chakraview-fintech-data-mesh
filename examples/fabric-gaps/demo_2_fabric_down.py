@@ -1,9 +1,10 @@
-"""F7 demo 2, fabric down: boundaries keep enforcing, and a boundary restarts from its verified copy.
+"""F7 demo 2, fabric down: boundaries keep enforcing, the outage is recorded, and the next good pull clears it.
 
 Before: when the control plane went down, nothing said what was still safe to run on.
-After:  the boundary admitted the bundle once. With the fabric stopped, it starts from its verified copy and the
-        allowed read still passes and the forbidden one still fails. When the fabric is back, the same revision is
-        admitted from the source.
+After:  the boundary pulls the bundle on its interval. With the fabric stopped, the pull finds no source, the boundary
+        keeps enforcing its last good bundle (the allowed read still passes, the forbidden one still fails), and it
+        records fabric_unreachable_since. When the fabric is back, the next pull confirms the same revision and
+        clears it.
 """
 
 import shutil
@@ -33,7 +34,8 @@ def main() -> None:
         saved = tmp / "saved-bundle"
         shutil.copytree(bundle, saved)  # the bytes the fabric published: what it serves again when it is back
         state = tmp / "state"
-        admitted = gate(bundle, state).admit()
+        boundary = gate(bundle, state)
+        admitted = boundary.admit()
         show("before", f"admitted revision {admitted.revision} from the published bundle")
 
         with open_proposal_stack(tmp / "stack") as stack:
@@ -47,9 +49,10 @@ def main() -> None:
             show("fabric up", f"allowed read {allowed.status_code}, forbidden read {forbidden.status_code}")
 
             shutil.rmtree(bundle)  # the fabric stops publishing
-            from_copy = gate(bundle, state).admit()
-            show("fabric down", f"boundary restarts from its verified copy (source: {from_copy.source})")
-            assert from_copy.source == "cache" and from_copy.revision == admitted.revision
+            result = boundary.pull()
+            show("fabric down", f"pull: {result}; outage since {boundary.fabric_unreachable_since}")
+            assert result == "unreachable" and boundary.fabric_unreachable_since is not None
+            assert boundary.admitted.revision == admitted.revision  # still the last good bundle
 
             allowed = read(stack, "customer_iri,risk_band,scored_at")
             forbidden = read(stack, "customer_iri,fraud_score")
@@ -58,10 +61,10 @@ def main() -> None:
             show("fabric down, enforced", f"allowed read {allowed.status_code}, forbidden read {forbidden.status_code}")
 
         shutil.copytree(saved, bundle)  # the fabric is back, serving the same published bundle
-        back = gate(bundle, state).admit()
-        show("fabric back", f"admitted revision {back.revision} from the source (source: {back.source})")
-        assert back.source == "source" and back.revision == admitted.revision
-        ok("enforcement continued with the fabric down, and the same revision is admitted when it returns")
+        result = boundary.pull()
+        show("fabric back", f"pull: {result}; outage since {boundary.fabric_unreachable_since}")
+        assert result == "unchanged" and boundary.fabric_unreachable_since is None
+        ok("enforcement continued with the fabric down, the outage was recorded, and the next pull cleared it")
 
 
 if __name__ == "__main__":

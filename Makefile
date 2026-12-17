@@ -54,6 +54,7 @@ trust-keys:
 	python3 tools/dev-keys/publish_attestations.py
 	python3 tools/dev-gateway/make_config.py
 	$(MAKE) fabric-sign  # the policy packages the fabric bundle and its tests read (needs the keys above)
+	$(MAKE) fabric-publish  # the bundle the boundaries and the catalog tests read; a stale one fails them
 
 fabric-sign:
 	PYTHONPATH=platform python3 -c "from fabric.packages import sign_packages; from pathlib import Path; sign_packages(Path('.'), Path('platform/fabric/keys'), Path('platform/fabric/packages'))"
@@ -77,9 +78,9 @@ agent-test:
 agent-demo:
 	for d in examples/agent-gaps/demo_*.py; do python3 $$d || exit 1; done
 
-# Fabric control plane (F1 to F7): the unit tests for the bundle, the gate, evidence and the catalog.
+# Fabric control plane (F1 to F8): the unit tests for the bundle, the gate and its pulls, evidence, the outbox and the catalog.
 fabric-test:
-	python3 -m pytest tests/unit/test_fabric_bundle.py tests/unit/test_signed_policy.py tests/unit/test_fabric_gate.py tests/unit/test_fabric_evidence.py tests/unit/test_fabric_catalog.py -q -p no:cacheprovider
+	python3 -m pytest tests/unit/test_fabric_bundle.py tests/unit/test_signed_policy.py tests/unit/test_fabric_gate.py tests/unit/test_fabric_runtime.py tests/unit/test_fabric_evidence.py tests/unit/test_fabric_outbox.py tests/unit/test_fabric_catalog.py tests/unit/test_compose_doors.py -q -p no:cacheprovider
 
 # Seven demos, the fabric's before and after (run in CI). Needs make trust-keys and make fabric-sign first.
 fabric-demo:

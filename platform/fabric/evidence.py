@@ -140,21 +140,76 @@ class EvidenceLog:
                 matches.append({"seq": entry["seq"], **record})
         return matches
 
-    def reconcile(self, source: Dict[str, dict]) -> Dict[str, List[str]]:
-        """Compare the log with the live audit store (source: id -> record). Reports what was edited, deleted or new."""
-        logged = {entry["source_id"]: entry for entry in self.entries()}
+    def reconcile(self, source: Dict[str, dict], prefix: str = "") -> Dict[str, List[str]]:
+        """Compare the log with the live audit store (source: id -> record). Reports what was edited, deleted or new.
+        Only the entries whose source id starts with `prefix` are compared, so one log can hold several sources."""
+        logged = {entry["source_id"]: entry for entry in self.entries() if entry["source_id"].startswith(prefix)}
         edited = [sid for sid, entry in logged.items()
                   if sid in source and _sha256(_canonical(metadata_only(source[sid]))) != entry["record_sha256"]]
         missing = [sid for sid in logged if sid not in source]
         new = [sid for sid in source if sid not in logged]
         return {"edited": sorted(edited), "missing": sorted(missing), "new": sorted(new)}
 
-    def ingest(self, source: Iterable[Tuple[str, dict]]) -> Dict[str, List[str]]:
+    def ingest(self, source: Iterable[Tuple[str, dict]], prefix: str = "") -> Dict[str, List[str]]:
         """Append every record the log does not have yet, in the order the source gives them."""
         pairs = list(source)
-        report = self.reconcile(dict(pairs))
+        report = self.reconcile(dict(pairs), prefix)
         new = set(report["new"])
         for source_id, record in pairs:
             if source_id in new:
                 self.append(source_id, record)
         return report
+
+    def add_once(self, source_id: str, record: dict) -> bool:
+        """Append a record under a source id the log does not hold yet. Returns False when it is already there."""
+        if any(entry["source_id"] == source_id for entry in self.entries()):
+            return False
+        self.append(source_id, record)
+        return True
+
+
+# --- answering across domains from evidence alone ------------------------------------------------------------------
+
+ACCEPTED_WRITE_ACTIONS = ("write", "accept", "accept_consent")
+
+
+def lineage_walk(log: EvidenceLog, snapshot_sha256: str) -> List[dict]:
+    """The records that produced or read a snapshot, across domains, and the records behind the snapshots it was
+    derived from. A record touches a digest when its snapshot_sha256 is that digest (it produced or read it) or when it
+    cites it in derived_from (it was derived from it). From the snapshot, the walk follows derived_from to the inputs
+    of each record that produced a snapshot, and so back to the source. Downstream records are not followed: a
+    snapshot's later readers are not part of where it came from. Returns the metadata in log order."""
+    entries = [{"seq": entry["seq"], **entry["record"]} for entry in log.entries()]
+    found: Dict[int, dict] = {}
+    seen = {snapshot_sha256}
+    frontier = [snapshot_sha256]
+    while frontier:
+        digest = frontier.pop()
+        for record in entries:
+            inputs = record.get("derived_from") or []
+            if record.get("snapshot_sha256") != digest and digest not in inputs:
+                continue
+            found[record["seq"]] = record
+            if record.get("snapshot_sha256") == digest:
+                for parent in inputs:
+                    if parent not in seen:
+                        seen.add(parent)
+                        frontier.append(parent)
+    return [found[seq] for seq in sorted(found)]
+
+
+def accepted_under(log: EvidenceLog, policy_revision: str) -> List[dict]:
+    """Accepted write decisions whose recorded domain policy revision for their product equals policy_revision.
+    The domain revision is the digest of the product's policy file, as the boundary's audit records name it."""
+    accepted = []
+    for record in log.query(decision="allow", action=list(ACCEPTED_WRITE_ACTIONS)):
+        revisions = record.get("policy_revisions") or {}
+        if revisions.get("domains", {}).get(record.get("product")) == policy_revision:
+            accepted.append(record)
+    return accepted
+
+
+def attestation_index(log: EvidenceLog) -> List[dict]:
+    """The product attestations the collector verified. A forged or changed attestation is in the log as rejected, and
+    is not in this index."""
+    return log.query(action="attestation", outcome="verified")
