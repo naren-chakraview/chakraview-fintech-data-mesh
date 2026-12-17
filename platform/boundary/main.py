@@ -35,7 +35,8 @@ from . import proposals as governed
 from .ledger import ReadLedger
 from .lineage_check import make_lineage_check
 from .pipeline import Denied, Services, read_aggregate, read_rows, read_sparql
-from .policy import OPAError, OpaUrls, decide, policy_revisions
+from .opa_policy import OpaPolicySync
+from .policy import OPAError, OpaUrls, decide, policy_revisions, verified_policy_revisions
 from .reader import FixtureReader
 from .sparql import UpstreamError
 
@@ -192,10 +193,13 @@ def build_direct_writers(settings: Settings, clock, products: dict) -> dict:
     return writers
 
 
-def stamp_revisions(record: dict, base_revisions: dict, admitted) -> dict:
+def stamp_revisions(record: dict, base_revisions: dict, admitted, verified_policy=None, product_paths=None) -> dict:
     """Every audit record names the bundle revision this boundary runs (fabric F4), read once here, and the domain
-    policy revision that decided it. The bundle identity is read at write time, so it is the bundle that enforced."""
+    policy revision that decided it. The bundle identity is read at write time, so it is the bundle that enforced.
+    With the verified policy bytes, the policy revisions are the ones OPA evaluated (fabric G1b)."""
     revisions = dict(record.get("policy_revisions") or base_revisions)
+    if verified_policy is not None and product_paths is not None:
+        revisions.update(verified_policy_revisions(verified_policy, product_paths))
     if admitted is not None:
         revisions["fabric_bundle"] = admitted.identity()
     return {**record, "policy_revisions": revisions}
@@ -205,7 +209,8 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
                decide_fn=None, audit=elasticsearch_write_audit,
                clock=utc_now, sparql_transport=None, jwks_fetch=None,
                gateway_trusts: Optional[List[GatewayTrust]] = None, writer: Optional[GovernedWriter] = None,
-               writers: Optional[dict] = None, limits: Optional[governed.Limits] = None) -> FastAPI:
+               writers: Optional[dict] = None, limits: Optional[governed.Limits] = None,
+               policy_sync=None) -> FastAPI:
     # One boundary, one domain: the products of every other domain are not loaded here at all.
     products = {pid: p for pid, p in load_products(settings.domains_dir).items() if p["domain"] == settings.domain}
     gate = None
@@ -213,9 +218,13 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
         gate = FabricGate(bundle_dir=settings.fabric.bundle_dir, anchors_dir=settings.fabric.anchors_dir,
                           state_dir=settings.fabric.state_dir, domain=settings.domain,
                           policy_root=settings.policy_root, status_dir=settings.fabric.status_dir,
-                          max_staleness_seconds=settings.fabric.max_staleness_seconds)
+                          max_staleness_seconds=settings.fabric.max_staleness_seconds,
+                          # OPA loads the verified policy from the bundle and must confirm it (fabric G1b). Tests may
+                          # pass their own sync; the default is this boundary's loopback OPA.
+                          policy_sync=policy_sync or OpaPolicySync(os.getenv("OPA_BASE_URL", "http://127.0.0.1:8181")))
         gate.admit()  # raises BundleRefused: the boundary does not start with a bundle it cannot verify
     outbox = Outbox(settings.outbox_dir, settings.domain) if settings.outbox_dir is not None else None
+    product_policy_paths = {pid: f"domains/{p['domain']}/policy/{p['name']}.rego" for pid, p in products.items()}
     if decide_fn is None:
         decide_fn = partial(decide, url=settings.opa.decision)
     if gateway_trusts is None:
@@ -240,7 +249,9 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
     async def audited(record: dict) -> None:
         # The boundary's own ledger learns a read only after its audit record is durably written, and the outbox
         # gets the same record after the audit store has it (fabric F5).
-        record = stamp_revisions(record, services.revisions, gate.admitted if gate is not None else None)
+        record = stamp_revisions(record, services.revisions, gate.admitted if gate is not None else None,
+                                 verified_policy=gate.active_policy() if gate is not None else None,
+                                 product_paths=product_policy_paths)
         await audit(record)
         if outbox is not None:
             outbox.append(record)
@@ -283,6 +294,10 @@ def create_app(settings: Settings, *, grants: Optional[GrantStore] = None,
         if gate is not None and gate.is_stale(clock()):
             raise HTTPException(status_code=503, detail="governance bundle is stale: the fabric has not confirmed it "
                                                         "within the limit; no data returned")
+        # Fail closed (G1b): the policy OPA evaluates must be the verified bundle's. Until OPA confirms it, no data.
+        if gate is not None and not gate.policy_confirmed:
+            raise HTTPException(status_code=503, detail="the policy engine does not serve the verified policy; "
+                                                        "no data returned")
 
     def _on_loopback(request: Request) -> bool:
         server = request.scope.get("server")

@@ -15,7 +15,6 @@ from shared.governance.grants import GrantStore, PostgresGrantStore, utc_now
 from shared.governance.products import load_products
 from shared.identity import AuthError, Caller, CallerVerifier, JWKSCache
 from .models import AccessRequest, DataProductSearchResult
-from .opa_client import OPAError, evaluate_access
 
 logger = get_logger(__name__)
 
@@ -161,22 +160,16 @@ async def request_access(request: Request, caller: Caller = Depends(get_caller))
     request_id = f"req_{len(access_requests) + 1}"
     now = clock()
 
-    try:
-        decision = await evaluate_access(caller, product, "request_access")
-    except OPAError:
-        access_requests[request_id] = _stored(request_id, caller, access, now, "denied")
-        raise HTTPException(status_code=503, detail="Policy engine unavailable; request denied")
-
-    approved = decision.allow and not decision.requires_approval
-    status = "approved" if approved else "pending"
-
-    response = {"id": request_id, "status": status}
-    if status == "approved":
-        response["message"] = "Access granted"
-    else:
-        response["message"] = "Access request submitted for review"
-        response["routed_to"] = product["owner"]
-        response["approval_sla_hours"] = product["access_policy"].get("approval_sla_hours", 4)
+    # Discovery decides nothing (fabric G1): it holds no OPA, so every portal request waits for the product's owner. The
+    # owning boundary enforces what an approved grant allows.
+    status = "pending"
+    response = {
+        "id": request_id,
+        "status": status,
+        "message": "Access request submitted for review",
+        "routed_to": product["owner"],
+        "approval_sla_hours": product["access_policy"].get("approval_sla_hours", 4),
+    }
 
     access_requests[request_id] = _stored(request_id, caller, access, now, status)
     logger.info(

@@ -37,7 +37,7 @@ import shutil
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Callable, Dict, Optional, Tuple
 
 from .bundle import _sha256
 from .packages import PackageError, anchors_from_dir, contracts, load_anchor, verify_packages
@@ -63,6 +63,13 @@ class SourceAbsent(BundleRefused):
 
 class RollbackRefused(BundleRefused):
     """A revision lower than the running one, or the running revision with different content."""
+
+
+class PolicyNotConfirmed(Exception):
+    """OPA does not serve exactly the verified policy. The boundary must not serve data until it does (fabric G1b)."""
+
+
+PolicySync = Callable[[Dict[str, bytes]], None]  # loads the given policy files into OPA; raises PolicyNotConfirmed
 
 
 class LocalDrift(BundleRefused):
@@ -95,7 +102,8 @@ def _atomic_write(path: Path, data: bytes) -> None:
 
 class FabricGate:
     def __init__(self, *, bundle_dir: Path, anchors_dir: Path, state_dir: Path, domain: str, policy_root: Path,
-                 status_dir: Optional[Path] = None, max_staleness_seconds: Optional[float] = None):
+                 status_dir: Optional[Path] = None, max_staleness_seconds: Optional[float] = None,
+                 policy_sync: Optional[PolicySync] = None):
         self.bundle_dir = Path(bundle_dir)
         self.anchors_dir = Path(anchors_dir)
         self.state_dir = Path(state_dir)
@@ -104,10 +112,18 @@ class FabricGate:
         self.policy_root = Path(policy_root)
         self.status_dir = Path(status_dir) if status_dir else None
         self.max_staleness_seconds = max_staleness_seconds
+        self.policy_sync = policy_sync
+        # Without a policy_sync (tests, the in-process harness) there is no OPA to confirm; the boundary always attaches one.
+        self.policy_confirmed = policy_sync is None
         self._active: Optional[Admitted] = None
+        self._active_policy: Dict[str, bytes] = {}
         self.last_pull_at: Optional[str] = None
         self.fabric_unreachable_since: Optional[str] = None
         self.last_refusal: Optional[dict] = None
+
+    def active_policy(self) -> Dict[str, bytes]:
+        """The verified policy bytes the running bundle carries for this boundary (what OPA is serving)."""
+        return dict(self._active_policy)
 
     @property
     def admitted(self) -> Optional[Admitted]:
@@ -122,18 +138,22 @@ class FabricGate:
         now = now or _now()
         now_iso = now.isoformat()
         last = self._last_state()
-        if (self.bundle_dir / "manifest.json").exists():
-            candidate, root = self._load(self.bundle_dir, "source", now_iso)
-            self._order(candidate, last)
-            self._activate(candidate, root)
-        elif (self.cache_dir / "manifest.json").exists():
-            confirmed = last["confirmed_at"] if last and "confirmed_at" in last else now_iso
-            candidate, root = self._load(self.cache_dir, "cache", confirmed)
-            self._order(candidate, last)
-            self._active = candidate
-            self._mark_unreachable(now_iso)
-        else:
-            raise SourceAbsent(f"no governance bundle at {self.bundle_dir} and no verified copy to fall back on")
+        try:
+            if (self.bundle_dir / "manifest.json").exists():
+                candidate, root, policy = self._load(self.bundle_dir, "source", now_iso)
+                self._order(candidate, last)
+                self._activate(candidate, root, policy)
+            elif (self.cache_dir / "manifest.json").exists():
+                confirmed = last["confirmed_at"] if last and "confirmed_at" in last else now_iso
+                candidate, root, policy = self._load(self.cache_dir, "cache", confirmed)
+                self._order(candidate, last)
+                self._apply_policy(policy)
+                self._active = candidate
+                self._mark_unreachable(now_iso)
+            else:
+                raise SourceAbsent(f"no governance bundle at {self.bundle_dir} and no verified copy to fall back on")
+        except PolicyNotConfirmed as exc:  # the boundary does not start with OPA serving something else
+            raise BundleRefused(str(exc)) from exc
         self.last_pull_at = now_iso
         self._write_status()
         return self._active
@@ -144,38 +164,56 @@ class FabricGate:
         """One pull from the source. Returns "activated" (a newer verified bundle is now running), "unchanged" (the
         running bundle is confirmed), "refused" (the source delivered a bundle that was not activated) or
         "unreachable" (the source is absent). Never raises for an ordinary failure, and never changes the running
-        bundle unless a newer one verified in full."""
+        bundle unless a newer one verified in full. Every pull also makes OPA serve the running policy again if it has
+        drifted, for example after an OPA restart."""
         now = now or _now()
         now_iso = now.isoformat()
         self.last_pull_at = now_iso
+        result = self._pull_once(now_iso)
+        self._reconfirm(now_iso)
+        self._write_status()
+        return result
+
+    def _pull_once(self, now_iso: str) -> str:
         try:
-            candidate, root = self._load(self.bundle_dir, "source", now_iso)
+            candidate, root, policy = self._load(self.bundle_dir, "source", now_iso)
             outcome = self._order(candidate, self._last_state())
         except SourceAbsent as exc:
             self._mark_unreachable(now_iso)
             self._refuse(now_iso, exc)
-            self._write_status()
             return "unreachable"
         except (RollbackRefused, LocalDrift) as exc:  # reachable, but not a bundle this boundary may run
             self._refuse(now_iso, exc)
-            self._write_status()
             return "refused"
         except BundleRefused as exc:  # present but invalid: the fabric is not delivering a usable bundle
             self._mark_unreachable(now_iso)
             self._refuse(now_iso, exc)
-            self._write_status()
             return "refused"
 
         if outcome == "newer":
-            self._activate(candidate, root)
+            try:
+                self._activate(candidate, root, policy)
+            except PolicyNotConfirmed as exc:  # OPA would not serve the candidate: keep the running bundle
+                self._refuse(now_iso, BundleRefused(str(exc), revision=candidate.revision))
+                return "refused"
             result = "activated"
         else:
             self._active = replace(candidate, source="source", confirmed_at=now_iso)
             self._record(self._active)
             result = "unchanged"
         self.fabric_unreachable_since = None
-        self._write_status()
         return result
+
+    def _reconfirm(self, now_iso: str) -> None:
+        """Make OPA serve the running bundle's policy. Never raises; a failure stops the boundary serving data."""
+        if self._active is None or self.policy_sync is None:
+            return
+        try:
+            self.policy_sync(self._active_policy)
+            self.policy_confirmed = True
+        except PolicyNotConfirmed as exc:
+            self.policy_confirmed = False
+            self.last_refusal = {"at": now_iso, "revision": self._active.revision, "reason": str(exc)}
 
     def record_failure(self, now: datetime, reason: str) -> None:
         """An unexpected failure during a pull: no good bundle was confirmed, so it counts as an outage."""
@@ -185,7 +223,7 @@ class FabricGate:
 
     # --- verification and activation -----------------------------------------------------------------------------
 
-    def _load(self, root: Path, source: str, confirmed_at: str) -> Tuple[Admitted, Path]:
+    def _load(self, root: Path, source: str, confirmed_at: str) -> Tuple[Admitted, Path, Dict[str, bytes]]:
         if not (root / "manifest.json").exists():
             raise SourceAbsent(f"no governance bundle at {root}")
         try:
@@ -208,7 +246,30 @@ class FabricGate:
         except LocalDrift as exc:
             exc.revision = revision
             raise
-        return candidate, root
+        return candidate, root, self._policy_files(contents)
+
+    def _policy_files(self, contents: Dict[str, bytes]) -> Dict[str, bytes]:
+        """The policy OPA must serve for this boundary: the platform guardrails and its own domain's rules, taken from the
+        verified bytes. Tests are not policy; other domains' packages are not this boundary's."""
+        own = f"domains/{self.domain}/policy/"
+        return {
+            path: data for path, data in contents.items()
+            if path.endswith(".rego") and not path.endswith("_test.rego")
+            and (path.startswith("guardrails/") or path.startswith(own))
+        }
+
+    def _apply_policy(self, policy: Dict[str, bytes]) -> None:
+        """Make OPA serve exactly this policy, or raise. The running policy is only replaced once OPA confirms it."""
+        if self.policy_sync is None:
+            self._active_policy = policy
+            return
+        try:
+            self.policy_sync(policy)
+        except PolicyNotConfirmed:
+            self.policy_confirmed = False
+            raise
+        self._active_policy = policy
+        self.policy_confirmed = True
 
     def _order(self, candidate: Admitted, last: Optional[dict]) -> str:
         """Compare the candidate with the running revision. Returns "newer", or "same" when the digest is the same."""
@@ -224,8 +285,9 @@ class FabricGate:
             f"revision {candidate.revision} was admitted with different content: refusing a rewritten bundle",
             revision=candidate.revision)
 
-    def _activate(self, candidate: Admitted, root: Path) -> None:
-        """Make the candidate the running bundle. Persist first, then swap in one assignment."""
+    def _activate(self, candidate: Admitted, root: Path, policy: Dict[str, bytes]) -> None:
+        """Make the candidate the running bundle: OPA first, then the copy, the record, and the swap in one assignment."""
+        self._apply_policy(policy)
         if candidate.source == "source":
             self._keep_verified_copy(root)
         self._record(candidate)
@@ -256,7 +318,7 @@ class FabricGate:
         staging.rename(self.cache_dir)
 
     def _refuse_local_drift(self, contents: Dict[str, bytes]) -> None:
-        """The policy this boundary loads must be the verified bytes: guardrails, and its own domain's policy."""
+        """The contracts this boundary reads must be the verified bytes (its rules are OPA's, from the bundle)."""
         for path, data in contents.items():
             local = self._local_copy(path)
             if local is None:
@@ -265,20 +327,17 @@ class FabricGate:
                 raise LocalDrift(f"this boundary's copy of {path} differs from the verified bundle")
 
     def _local_copy(self, path: str):
-        """A callable returning the local bytes for a bundle path this boundary is responsible for, or None."""
+        """A callable returning the local bytes for a bundle path this boundary still reads from its own image, or None.
+
+        Rules (.rego) are not here: OPA loads the verified bytes, so the image copy plays no part in what is enforced
+        (fabric G1b). The contracts are: the boundary's code reads its own domain's product fields from the image, so a
+        contract the bundle changed is refused until the image matches it.
+        """
         if path.endswith(("/PACKAGE.json", "/PACKAGE.sig")):
             return None  # the owner's signature files: they are verified, not compared to a local copy
-        if path.startswith("guardrails/"):
-            target = self.policy_root / "platform/governance/opa-policies" / path[len("guardrails/"):]
-            return target.read_bytes if target.exists() else (lambda: b"")
         own = f"domains/{self.domain}/"
-        if not path.startswith(own):
-            return None
         if path == f"{own}contracts.json":
             return lambda: contracts(self.policy_root, self.domain)
-        if path.startswith(f"{own}policy/"):
-            target = self.policy_root / "domains" / self.domain / "policy" / path[len(own + "policy/"):]
-            return target.read_bytes if target.exists() else (lambda: b"")
         return None
 
     def _mark_unreachable(self, now_iso: str) -> None:
@@ -318,7 +377,7 @@ class FabricGate:
         return {"domain": self.domain, "enforcing": enforcing, "published": published, "drift": drift,
                 "last_pull_at": self.last_pull_at, "fabric_unreachable_since": self.fabric_unreachable_since,
                 "last_refusal": self.last_refusal, "stale": self.is_stale(),
-                "max_staleness_seconds": self.max_staleness_seconds}
+                "max_staleness_seconds": self.max_staleness_seconds, "policy_confirmed": self.policy_confirmed}
 
     def write_status(self) -> None:
         """Write the status file for the fabric's drift aggregator (no-op without FABRIC_STATUS_DIR)."""

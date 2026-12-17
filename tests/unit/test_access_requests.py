@@ -1,6 +1,5 @@
-"""Discovery access requests: identity comes from the verified token, decisions from OPA (stubbed here).
-
-The end-to-end path with a real OPA is in tests/trust/test_discovery.py.
+"""Discovery access requests: identity comes from the verified token. Discovery decides nothing (fabric G1): every
+request waits for the product's owner, and the owning boundary enforces the grant.
 """
 
 import sys
@@ -16,8 +15,6 @@ for entry in (REPO, REPO / "platform", REPO / "platform" / "discovery"):
         sys.path.insert(0, str(entry))
 
 from backend import main as discovery  # noqa: E402
-from backend.opa_client import OPAError, evaluate_access  # noqa: E402
-from boundary.policy import Decision  # noqa: E402
 from shared.governance.grants import MemoryGrantStore  # noqa: E402
 from shared.governance.products import product_classification  # noqa: E402
 from shared.identity import CallerVerifier, JWKSCache  # noqa: E402
@@ -71,15 +68,6 @@ def headers(tok=None):
     return {"Authorization": f"Bearer {tok}", "X-Client-Cert": CERT_FOR_TESTS}
 
 
-def stub_opa(monkeypatch, decision=None, exc=None):
-    async def fake(caller, product, action, **kwargs):
-        if exc is not None:
-            raise exc
-        return decision
-
-    monkeypatch.setattr(discovery, "evaluate_access", fake)
-
-
 def body(product_id, **extra):
     return {"data_product_id": product_id, "justification": "quarterly review",
             "requested_columns": ["merchant_id"], **extra}
@@ -99,17 +87,16 @@ def workload_cert(monkeypatch):
     yield
 
 
-def test_public_product_is_approved(client, monkeypatch):
-    stub_opa(monkeypatch, Decision(allow=True, requires_approval=False))
-
+def test_public_product_still_waits_for_the_owner(client):
+    """Discovery holds no OPA, so even a product that needed no approval under the old portal is routed to its owner."""
     r = client.post("/api/access-requests", json=body("market-data.merchant-catalog"), headers=headers())
 
     assert r.status_code == 200
-    assert r.json()["status"] == "approved"
+    assert r.json()["status"] == "pending"
+    assert r.json()["routed_to"] == "market-data-domain"
 
 
-def test_pii_product_is_pending_with_owner_and_sla(client, monkeypatch):
-    stub_opa(monkeypatch, Decision(allow=True, requires_approval=True))
+def test_pii_product_is_pending_with_owner_and_sla(client):
 
     r = client.post("/api/access-requests", json=body("accounts.account-master"), headers=headers())
 
@@ -119,8 +106,7 @@ def test_pii_product_is_pending_with_owner_and_sla(client, monkeypatch):
     assert body_json["approval_sla_hours"] == 4
 
 
-def test_user_id_in_body_is_rejected(client, monkeypatch):
-    stub_opa(monkeypatch, Decision(allow=True, requires_approval=False))
+def test_user_id_in_body_is_rejected(client):
 
     r = client.post("/api/access-requests", json=body("market-data.merchant-catalog", user_id="x"), headers=headers())
 
@@ -128,8 +114,7 @@ def test_user_id_in_body_is_rejected(client, monkeypatch):
     assert "user_id" in r.json()["detail"]
 
 
-def test_user_role_in_body_is_rejected_even_for_risk_analyst(client, monkeypatch):
-    stub_opa(monkeypatch, Decision(allow=True, requires_approval=False))
+def test_user_role_in_body_is_rejected_even_for_risk_analyst(client):
 
     r = client.post("/api/access-requests", json=body("accounts.account-master", user_role="risk_analyst"),
                     headers=headers(token(roles=("analyst",))))
@@ -137,29 +122,26 @@ def test_user_role_in_body_is_rejected_even_for_risk_analyst(client, monkeypatch
     assert r.status_code == 400
 
 
-def test_missing_token_is_401(client, monkeypatch):
-    stub_opa(monkeypatch, Decision(allow=True, requires_approval=False))
+def test_missing_token_is_401(client):
 
     r = client.post("/api/access-requests", json=body("market-data.merchant-catalog"))
 
     assert r.status_code == 401
 
 
-def test_opa_error_denies_request(client, monkeypatch):
-    stub_opa(monkeypatch, exc=OPAError("down"))
-
-    r = client.post("/api/access-requests", json=body("market-data.merchant-catalog"), headers=headers())
-
-    assert r.status_code == 503
-    assert discovery.access_requests["req_1"]["status"] == "denied"
+def test_discovery_has_no_decision_path():
+    """No OPA is reachable from discovery: its source neither decides access nor imports the boundary's OPA client."""
+    source = (REPO / "platform/discovery/backend/main.py").read_text()
+    assert "evaluate_access" not in source
+    assert "boundary.policy" not in source
+    assert not hasattr(discovery, "evaluate_access")
 
 
 def test_product_without_columns_is_classified_restricted():
     assert product_classification(NO_COLUMNS) == "restricted"
 
 
-def test_owner_can_approve_and_grant_is_stored(client, monkeypatch):
-    stub_opa(monkeypatch, Decision(allow=True, requires_approval=True))
+def test_owner_can_approve_and_grant_is_stored(client):
     created = client.post("/api/access-requests", json=body("accounts.account-master"), headers=headers())
     assert created.json()["status"] == "pending"
 
@@ -172,8 +154,7 @@ def test_owner_can_approve_and_grant_is_stored(client, monkeypatch):
     assert discovery.access_requests["req_1"]["status"] == "approved"
 
 
-def test_non_owner_cannot_approve(client, monkeypatch):
-    stub_opa(monkeypatch, Decision(allow=True, requires_approval=True))
+def test_non_owner_cannot_approve(client):
     client.post("/api/access-requests", json=body("accounts.account-master"), headers=headers())
 
     r = client.post("/api/access-requests/req_1/approve",
@@ -183,7 +164,6 @@ def test_non_owner_cannot_approve(client, monkeypatch):
 
 
 def test_approval_after_sla_window_is_refused(client, monkeypatch):
-    stub_opa(monkeypatch, Decision(allow=True, requires_approval=True))
     client.post("/api/access-requests", json=body("accounts.account-master"), headers=headers())
     later = datetime.now(timezone.utc) + timedelta(hours=5)
     monkeypatch.setattr(discovery, "clock", lambda: later)
@@ -193,40 +173,3 @@ def test_approval_after_sla_window_is_refused(client, monkeypatch):
 
     assert r.status_code == 409
     assert "window" in r.json()["detail"]
-
-
-def test_evaluate_access_uses_verified_caller(monkeypatch):
-    seen = {}
-
-    async def fake_decide(policy_input, **kwargs):
-        seen.update(policy_input)
-        return Decision(allow=True, requires_approval=False)
-
-    import backend.opa_client as client_module
-    from boundary.policy import OpaUrls
-    monkeypatch.setattr(client_module, "decide", fake_decide)
-    client_module.configure_opa({"accounts": OpaUrls.for_base("http://opa-accounts:8181")})
-    from shared.identity import Caller
-    from shared.identity.tokens import Principal
-
-    caller = Caller(principal=Principal(subject="s", roles=frozenset({"analyst"})), spiffe_id=WORKLOAD)
-    import asyncio
-    asyncio.run(evaluate_access(caller, PII, "request_access"))
-
-    assert seen["principal"] == {"subject": "s", "roles": ["analyst"]}
-    assert seen["workload"] == {"spiffe_id": WORKLOAD}
-    assert seen["product"]["id"] == "accounts.account-master"
-
-
-def test_access_decision_is_refused_when_the_domain_has_no_opa(monkeypatch):
-    """Fail closed: a product whose domain has no configured OPA is never decided against another domain's policy."""
-    import backend.opa_client as client_module
-    from boundary.policy import OPAError
-    from shared.identity import Caller
-    from shared.identity.tokens import Principal
-    client_module.configure_opa({})
-    caller = Caller(principal=Principal(subject="s", roles=frozenset({"analyst"})), spiffe_id=WORKLOAD)
-    import asyncio
-    import pytest
-    with pytest.raises(OPAError):
-        asyncio.run(evaluate_access(caller, PII, "request_access"))

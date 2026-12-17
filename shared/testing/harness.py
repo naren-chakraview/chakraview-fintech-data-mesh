@@ -181,9 +181,7 @@ class TrustStack:
                  sparql_transport=None, fixtures_dir: Optional[Path] = None, writer=None,
                  proposal_state_dir: Optional[Path] = None, limits=None):
         from boundary.main import create_app
-        from boundary.policy import OpaUrls
         import backend.main as discovery
-        import backend.opa_client as opa_client
 
         # `now` is the stack's clock. Tests move it to exercise expiry and approval windows.
         self.now = datetime.now(timezone.utc)
@@ -236,7 +234,6 @@ class TrustStack:
                 # The proposal writer belongs to the risk-compliance boundary only.
                 writer=writer if domain == RISK_DOMAIN else None, limits=limits,
             )
-        opa_client.configure_opa({d: OpaUrls.for_base(u) for d, u in opa_urls.items()})
         self._after_init(discovery, clock)
 
     def _settings(self, domain, opa_url, *, fixtures_dir, lineage_dir, lineage_trust_dir, fuseki_endpoints,

@@ -1,4 +1,4 @@
-.PHONY: help install test lint format clean docker-up docker-down policy-test trust-keys trust-test trust-demo trust-smoke agent-test agent-demo agent-up agent-grants agent-run agent-check onboarding-check fabric-sign fabric-publish fabric-test fabric-demo
+.PHONY: help install test lint format clean docker-up docker-down policy-test trust-keys trust-test trust-demo trust-smoke opa-containment agent-test agent-demo agent-up agent-grants agent-run agent-check onboarding-check fabric-sign fabric-publish fabric-test fabric-demo
 
 help:
 	@echo "Available commands:"
@@ -15,6 +15,7 @@ help:
 	@echo "  make trust-test     Run the trust unit and integration tests (needs the opa binary)"
 	@echo "  make trust-demo     Run the before/after trust demos (needs Docker for the side-door demo)"
 	@echo "  make trust-smoke    Smoke-test the running stack through the mTLS gateway (run docker compose up first)"
+	@echo "  make opa-containment  Check that only each boundary can reach its own OPA, and OPA refuses writes without its token (stack up)"
 	@echo "  make agent-test     Delegation and governed-write tests (needs the opa binary; run make policy-test too)"
 	@echo "  make fabric-demo    The seven fabric demos (run make trust-keys and make fabric-sign first)"
 	@echo "  make agent-demo     Before and after demos for agents as governed participants (needs the opa binary)"
@@ -51,6 +52,7 @@ trust-keys:
 	python3 tools/dev-ca/make_ca.py
 	python3 tools/dev-keys/make_signing_key.py
 	python3 tools/dev-keys/make_fabric_key.py
+	python3 tools/dev-keys/make_opa_auth.py  # each boundary's OPA tokens and authorization policy (G1)
 	python3 tools/dev-keys/publish_attestations.py
 	python3 tools/dev-gateway/make_config.py
 	$(MAKE) fabric-sign  # the policy packages the fabric bundle and its tests read (needs the keys above)
@@ -71,6 +73,9 @@ trust-demo:
 
 trust-smoke:
 	bash tools/smoke/gateway_smoke.sh
+
+opa-containment:
+	bash tools/smoke/opa_containment.sh
 
 agent-test:
 	python3 -m pytest tests/trust/test_delegation.py tests/trust/test_proposals.py -q

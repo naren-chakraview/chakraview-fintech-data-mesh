@@ -29,6 +29,23 @@ PRODUCT = "accounts.customer-intake"
 FIXTURE = REPO / "platform/boundary/fixtures" / f"{PRODUCT}.json"
 
 
+def _genuine_attestations(tmp_path):
+    """A directory with one attestation per product, each signed for its fixture snapshot with the producer's key from the
+    repository's trust material. The repository's own attestations are not used: running stack containers rewrite them
+    for other snapshots, so a test that read them would depend on what the stack last wrote."""
+    from lineage.attest import publish_attestation
+    from lineage.producers import PRODUCERS
+
+    out = tmp_path / "attestations"
+    out.mkdir()
+    for product_id, (key_name, spiffe_id) in PRODUCERS.items():
+        publish_attestation(product_id, (FIXTURE.parent / f"{product_id}.json").read_bytes(),
+                            private_key_pem=(REPO / "platform/lineage/keys" / f"{key_name}.key").read_bytes(),
+                            keyid=key_name, producer_spiffe_id=spiffe_id, code_commit="test", input_snapshots=[],
+                            out_dir=out)
+    return out
+
+
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -174,7 +191,7 @@ def test_accepted_under_returns_only_accepted_writes_recorded_under_that_domain_
 
 def test_the_index_records_a_verified_attestation_and_a_rejected_one(tmp_path):
     trust = REPO / "platform/lineage/trust-config"
-    attestations = REPO / "platform/lineage/attestations"
+    attestations = _genuine_attestations(tmp_path)
     log = EvidenceLog(tmp_path / "evidence")
     genuine = FIXTURE.read_bytes()
 
@@ -191,7 +208,7 @@ def test_the_index_records_a_verified_attestation_and_a_rejected_one(tmp_path):
 def test_a_re_run_of_the_attestation_check_adds_nothing_new(tmp_path):
     log = EvidenceLog(tmp_path / "evidence")
     trust = REPO / "platform/lineage/trust-config"
-    attestations = REPO / "platform/lineage/attestations"
+    attestations = _genuine_attestations(tmp_path)
 
     index_attestations(log, attestations, trust, {PRODUCT: FIXTURE.read_bytes()})
     before = len(log.entries())
@@ -202,7 +219,7 @@ def test_a_re_run_of_the_attestation_check_adds_nothing_new(tmp_path):
 
 def test_an_attestation_file_changed_on_disk_is_recorded_as_rejected(tmp_path):
     attestations = tmp_path / "attestations"
-    shutil.copytree(REPO / "platform/lineage/attestations", attestations)
+    attestations = _genuine_attestations(tmp_path)  # the test edits its own copy
     envelope = attestations / f"{PRODUCT}.dsse.json"
     envelope.write_text(envelope.read_text().replace('"payloadType"', '"payloadType "', 1))
     log = EvidenceLog(tmp_path / "evidence")
@@ -222,7 +239,7 @@ def test_the_collector_ingests_the_outboxes_verifies_the_chain_and_indexes_attes
     log_dir = tmp_path / "evidence"
 
     status = collect.main(["--log-dir", str(log_dir), "--outbox-dir", str(outbox),
-                           "--attestation-dir", str(REPO / "platform/lineage/attestations"),
+                           "--attestation-dir", str(_genuine_attestations(tmp_path)),
                            "--trust-dir", str(REPO / "platform/lineage/trust-config"),
                            "--snapshot-dir", str(FIXTURE.parent)])
     summary = json.loads(capsys.readouterr().out.splitlines()[0])
@@ -238,7 +255,7 @@ def test_the_collector_exits_nonzero_for_a_tampered_outbox(tmp_path, capsys):
     outbox = tmp_path / "outbox"
     path = write_three(outbox)
     log_dir = tmp_path / "evidence"
-    attest = ["--attestation-dir", str(REPO / "platform/lineage/attestations"),
+    attest = ["--attestation-dir", str(_genuine_attestations(tmp_path)),
               "--trust-dir", str(REPO / "platform/lineage/trust-config"), "--snapshot-dir", str(FIXTURE.parent)]
     assert collect.main(["--log-dir", str(log_dir), "--outbox-dir", str(outbox), *attest]) == 0
     capsys.readouterr()
