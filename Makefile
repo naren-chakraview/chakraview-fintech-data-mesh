@@ -54,6 +54,7 @@ trust-keys:
 	python3 tools/dev-keys/publish_attestations.py
 	python3 tools/dev-gateway/make_config.py
 	$(MAKE) fabric-sign  # the policy packages the fabric bundle and its tests read (needs the keys above)
+	$(MAKE) fabric-publish  # the bundle the boundaries and the catalog tests read; a stale one fails them
 
 fabric-sign:
 	PYTHONPATH=platform python3 -c "from fabric.packages import sign_packages; from pathlib import Path; sign_packages(Path('.'), Path('platform/fabric/keys'), Path('platform/fabric/packages'))"
