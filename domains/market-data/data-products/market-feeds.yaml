@@ -33,6 +33,10 @@ sla:
     value: 99
     unit: percent
 
+# Agents: none. market-data/market-feeds.rego names no agent and allows no agent proposal or write.
+allow_agents: []
+agent_writes: {propose: false, direct_columns: []}
+
 access_policy:
   default: deny
   approval_required: false

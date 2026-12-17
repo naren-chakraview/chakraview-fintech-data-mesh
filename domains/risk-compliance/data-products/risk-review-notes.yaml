@@ -31,6 +31,11 @@ write_key: note_id
 write_mode: append
 producers: []
 
+# Agents: the risk-review agent only, as risk-review-notes.rego names it. It may propose a note (a Risk owner decides);
+# it writes no column directly.
+allow_agents: ["spiffe://chakracommerce.com/ns/agents/sa/risk-review-agent"]
+agent_writes: {propose: true, direct_columns: []}
+
 access_policy:
   default: deny
   approval_required: true

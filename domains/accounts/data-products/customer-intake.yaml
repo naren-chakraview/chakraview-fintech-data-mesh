@@ -18,6 +18,11 @@ write_key: customer_iri
 write_mode: append
 producers: []
 
+# Agents: the onboarding agent only, as customer-intake.rego names it. It may propose a derived value (consent, the
+# customer decides) and writes these captured columns directly for the customer it acts for.
+allow_agents: ["spiffe://chakracommerce.com/ns/agents/sa/onboarding-agent"]
+agent_writes: {propose: true, direct_columns: [customer_iri, legal_name, ssn, address]}
+
 access_policy:
   default: deny
   approval_required: true

@@ -41,6 +41,11 @@ write_mode: upsert
 producers:
   - spiffe://chakracommerce.com/ns/risk/sa/producer
 
+# Agents: the risk-review agent may act for a person on this product, for the columns risk-scores.rego lists. It may
+# not propose or write: risk-scores.rego gives no agent a proposal, so an agent's write is forbidden here.
+allow_agents: ["spiffe://chakracommerce.com/ns/agents/sa/risk-review-agent"]
+agent_writes: {propose: false, direct_columns: []}
+
 access_policy:
   default: deny
   approval_required: true

@@ -39,6 +39,10 @@ sla:
     unit: percent
     measured_as: "row_count matches banking_system +/- 10 within 10 min"
 
+# Agents: none. transactions/transaction-feed.rego names no agent and allows no agent proposal or write.
+allow_agents: []
+agent_writes: {propose: false, direct_columns: []}
+
 access_policy:
   default: deny
   approval_required: true
