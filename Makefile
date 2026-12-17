@@ -49,8 +49,12 @@ trust-keys:
 	python3 tools/dev-idp/make_keys.py
 	python3 tools/dev-ca/make_ca.py
 	python3 tools/dev-keys/make_signing_key.py
+	python3 tools/dev-keys/make_fabric_key.py
 	python3 tools/dev-keys/publish_attestations.py
 	python3 tools/dev-gateway/make_config.py
+
+fabric-publish:
+	PYTHONPATH=platform python3 -m fabric.publish --out platform/fabric/out
 
 trust-test:
 	python3 -m pytest tests/unit tests/trust -q

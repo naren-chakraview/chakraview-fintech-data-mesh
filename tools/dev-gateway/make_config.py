@@ -197,6 +197,8 @@ def main() -> None:
                    "forward_verified_token": True}))
         # The boundary's own check of the forwarded token: the gateways it trusts, with their public keys.
         write(OUT / f"boundary-{domain}" / "gateways.json", {"gateways": gateways})
+    # The same public trust, at a stable path: the fabric bundle carries it as the delegation trust config (F2).
+    write(OUT / "gateways.json", {"gateways": gateways})
 
     # The agent's client certificate, for its admin and proxy calls.
     agent_certs = OUT / "agent"

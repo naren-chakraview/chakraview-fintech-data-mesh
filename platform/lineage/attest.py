@@ -93,5 +93,8 @@ def publish_attestation(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / f"{product_id}.dsse.json"
+    # Replace the file rather than write into it: a file the boundary container wrote as root can be replaced by its
+    # directory's owner, but not written to.
+    target.unlink(missing_ok=True)
     target.write_text(json.dumps(envelope, indent=2, sort_keys=True) + "\n")
     return target

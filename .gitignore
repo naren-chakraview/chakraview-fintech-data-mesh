@@ -33,3 +33,7 @@ platform/proposals/state/
 
 # zt-gateway dev material (signing key, registry, config). Never committed.
 tools/dev-gateway/out/
+
+# Fabric control plane (F2): the fabric's signing key and the published governance bundle. Never committed.
+platform/fabric/keys/
+platform/fabric/out/
