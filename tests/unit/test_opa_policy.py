@@ -156,14 +156,15 @@ def _domain_signed_change(tmp_path, addition: bytes) -> dict:
     the domain would deliver it. The fabric cannot do this; the test does it the way the domain does."""
     import shutil
 
-    from fabric.packages import DEFAULT_KEYS, load_package_files, policy_files, sign_packages
+    from fabric.packages import DEFAULT_KEYS, DEFAULT_PACKAGES, load_package_files, policy_files, sign_packages
 
     repo = tmp_path / "repo"
     shutil.copytree(REPO / "domains", repo / "domains")
     shutil.copytree(REPO / "platform/governance", repo / "platform/governance")
     rule = repo / POLICY_FILE
     rule.write_bytes(rule.read_bytes() + addition)
-    packages = tmp_path / "packages"
+    packages = tmp_path / "packages"  # the owner signs over its own previous package, so the sequence rises (fabric G2)
+    shutil.copytree(DEFAULT_PACKAGES, packages)
     sign_packages(repo, DEFAULT_KEYS, packages)
     files = collect(REPO)
     files.update(policy_files(repo))  # the changed rule and contracts, as the domain now delivers them
