@@ -14,6 +14,7 @@ the company IdP.
 """
 
 import json
+import os
 import secrets
 import shutil
 import sys
@@ -37,6 +38,10 @@ AGENT = f"spiffe://{TRUST_DOMAIN}/ns/agents/sa/risk-review-agent"
 ONBOARD = f"spiffe://{TRUST_DOMAIN}/ns/agents/sa/onboarding-agent"
 ANALYSTS = ["risk.analyst@chakra.fintech"]
 CUSTOMERS = ["ada@customer.test"]
+# The customers the onboarding mock acts for (fabric minor): "acting" is the agent's own customer, "other" another's.
+# Their IRIs are minted here, with the key the boundaries use, and written for the mock, so the agent never holds the key.
+CUSTOMER_IRIS = {"acting": ("ada@customer.test", "K-1001"), "other": ("grace@customer.test", "K-2002")}
+IRI_KEY_DEV_DEFAULT = "demo-only-key-not-for-production"  # the dev default compose uses for FINTECH_IRI_KEY
 
 DOMAINS = ["accounts", "counterparties", "market-data", "risk-compliance", "transactions"]
 
@@ -143,6 +148,16 @@ def capability() -> dict:
     }
 
 
+def customer_iris() -> dict:
+    """The customers' IRIs, minted with the boundaries' key. Empty or unset means the dev default, as compose uses."""
+    if not os.environ.get("FINTECH_IRI_KEY"):
+        os.environ["FINTECH_IRI_KEY"] = IRI_KEY_DEV_DEFAULT
+    sys.path.insert(0, str(REPO))
+    from shared.semantic.identity import mint_customer_iri
+
+    return {role: mint_customer_iri(subject, kyc) for role, (subject, kyc) in CUSTOMER_IRIS.items()}
+
+
 def main() -> None:
     if not IDP_JWKS.exists() or not (CA_OUT / "ca" / "ca.pem").exists():
         sys.exit("run `make trust-keys` first: it creates the dev CA and the IdP keys")
@@ -211,6 +226,7 @@ def main() -> None:
     for name in ("onboarding-agent.pem", "onboarding-agent.key"):
         write(onboard_certs / name, (CA_OUT / name).read_bytes())
     write(onboard_certs / "ca.pem", (CA_OUT / "ca" / "ca.pem").read_bytes())
+    write(onboard_certs / "customer-iris.json", customer_iris())
 
     print(f"wrote {OUT}")
 

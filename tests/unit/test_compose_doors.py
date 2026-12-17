@@ -297,3 +297,40 @@ def test_the_pull_interval_is_set_for_every_boundary():
     services = compose()["services"]
     for domain in DOMAINS:
         assert services[f"boundary-{domain}"]["environment"]["FABRIC_PULL_INTERVAL_SECONDS"] == "60", domain
+
+
+AGENTS = ["agent", "onboarding-agent"]
+STORAGE_AND_SERVICES = [
+    "postgres", "iceberg-catalog", "minio", "elasticsearch", "discovery", "gateway", "risk-compliance-fuseki",
+    "kafka", "zookeeper", "schema-registry", "prometheus", "grafana",
+]
+
+
+def test_the_agents_sit_on_their_own_network_and_nothing_else_is_on_it_but_the_boundaries_and_the_idp():
+    """Fabric G4: an agent can reach the boundaries' mTLS listeners and the IdP that issues its tokens, and nothing else."""
+    document = compose()
+    services = document["services"]
+    assert document["networks"]["agents"]["internal"] is True
+    for name in AGENTS:
+        assert services[name]["networks"] == ["agents"], name
+    members = {name for name, service in services.items() if "agents" in (service.get("networks") or [])}
+    assert members == set(AGENTS) | {"dev-idp"} | set(BOUNDARIES)
+
+
+def test_no_storage_audit_index_discovery_gateway_or_fuseki_is_on_the_agents_network():
+    services = compose()["services"]
+    for name in STORAGE_AND_SERVICES:
+        assert "agents" not in (services[name].get("networks") or []), name
+
+
+def test_the_agents_are_not_on_the_internal_network():
+    services = compose()["services"]
+    for name in AGENTS:
+        assert "internal" not in services[name]["networks"], name
+
+
+def test_the_onboarding_agent_holds_no_identity_key():
+    """The mock reads the customers' IRIs from a file minted at trust-keys time, so the agent never holds the key (fabric minor)."""
+    env = compose()["services"]["onboarding-agent"].get("environment") or {}
+    assert "FINTECH_IRI_KEY" not in env
+    assert "FINTECH_IRI_KEY" in compose()["services"]["boundary-accounts"]["environment"]  # the boundaries still have it

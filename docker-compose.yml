@@ -9,6 +9,10 @@ networks:
   # Fuseki for risk-compliance. Only the boundary can reach it, so a SERVICE call cannot reach another domain's Fuseki.
   fuseki-risk:
     internal: true
+  # The agents' own network (fabric G4). It carries the five boundaries' mTLS listeners and the dev IdP, which issues
+  # the agents' tokens. Storage, the audit index, discovery and the gateway are not on it, so an agent cannot reach them.
+  agents:
+    internal: true
   edge:
     driver: bridge
 
@@ -215,7 +219,7 @@ services:
       - ./tools/dev-idp/keys:/app/tools/dev-idp/keys:ro
     ports:
       - "127.0.0.1:8090:8090"
-    networks: [internal, edge]
+    networks: [internal, edge, agents]
 
   # The accounts boundary (fabric F1): the only network path to accounts product data. Internal only; the gateway publishes.
   # It serves accounts products and refuses every other product. Its own OPA, its own signing key, its own state.
@@ -277,7 +281,7 @@ services:
       - fabric-status:/fabric/status
       # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
       - fabric-outbox-accounts:/outbox
-    networks: [internal]
+    networks: [internal, agents]
     depends_on:
       - postgres
       - dev-idp
@@ -343,7 +347,7 @@ services:
       - fabric-status:/fabric/status
       # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
       - fabric-outbox-counterparties:/outbox
-    networks: [internal]
+    networks: [internal, agents]
     depends_on:
       - postgres
       - dev-idp
@@ -409,7 +413,7 @@ services:
       - fabric-status:/fabric/status
       # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
       - fabric-outbox-market-data:/outbox
-    networks: [internal]
+    networks: [internal, agents]
     depends_on:
       - postgres
       - dev-idp
@@ -475,7 +479,7 @@ services:
       - fabric-status:/fabric/status
       # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
       - fabric-outbox-risk-compliance:/outbox
-    networks: [internal, fuseki-risk]
+    networks: [internal, fuseki-risk, agents]
     depends_on:
       - postgres
       - dev-idp
@@ -541,7 +545,7 @@ services:
       - fabric-status:/fabric/status
       # This boundary's outbox, read by the fabric collector. Only this boundary mounts it.
       - fabric-outbox-transactions:/outbox
-    networks: [internal]
+    networks: [internal, agents]
     depends_on:
       - postgres
       - dev-idp
@@ -670,7 +674,7 @@ services:
       CA_CERT: /certs/ca.pem
     volumes:
       - ./tools/dev-gateway/out/agent:/certs:ro
-    networks: [internal]
+    networks: [agents]
     restart: "no"
     depends_on:
       - dev-idp
@@ -696,11 +700,9 @@ services:
       CLIENT_CERT: /certs/onboarding-agent.pem
       CLIENT_KEY: /certs/onboarding-agent.key
       CA_CERT: /certs/ca.pem
-      # The mock mints the customer's IRI with the same key the boundary uses (dev default; production sets it).
-      FINTECH_IRI_KEY: ${FINTECH_IRI_KEY:-demo-only-key-not-for-production}
     volumes:
       - ./tools/dev-gateway/out/onboarding:/certs:ro
-    networks: [internal]
+    networks: [agents]
     restart: "no"
     depends_on:
       - dev-idp

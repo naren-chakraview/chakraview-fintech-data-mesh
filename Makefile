@@ -1,4 +1,4 @@
-.PHONY: help install test lint format clean docker-up docker-down policy-test trust-keys trust-test trust-demo trust-smoke opa-containment agent-test agent-demo agent-up agent-grants agent-run agent-check onboarding-check fabric-sign fabric-publish fabric-test fabric-demo
+.PHONY: help install test lint format clean docker-up docker-down policy-test trust-keys trust-test trust-demo trust-smoke opa-containment agent-network agent-test agent-demo agent-up agent-grants agent-run agent-check onboarding-check fabric-sign fabric-publish fabric-test fabric-demo
 
 help:
 	@echo "Available commands:"
@@ -16,6 +16,7 @@ help:
 	@echo "  make trust-demo     Run the before/after trust demos (needs Docker for the side-door demo)"
 	@echo "  make trust-smoke    Smoke-test the running stack through the mTLS gateway (run docker compose up first)"
 	@echo "  make opa-containment  Check that only each boundary can reach its own OPA, and OPA refuses writes without its token (stack up)"
+	@echo "  make agent-network    Check that the agents reach only the boundaries and the IdP, not storage or the audit index (stack up)"
 	@echo "  make agent-test     Delegation and governed-write tests (needs the opa binary; run make policy-test too)"
 	@echo "  make fabric-demo    The seven fabric demos (run make trust-keys and make fabric-sign first)"
 	@echo "  make agent-demo     Before and after demos for agents as governed participants (needs the opa binary)"
@@ -73,6 +74,9 @@ trust-demo:
 
 trust-smoke:
 	bash tools/smoke/gateway_smoke.sh
+
+agent-network:
+	bash tools/smoke/agent_network.sh
 
 opa-containment:
 	bash tools/smoke/opa_containment.sh
