@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Callable, Dict, Optional, Tuple
 
 from .bundle import _sha256
+from .core import CORE_ONTOLOGY, CORE_PREFIX, IDENTITY_PATH, SHAPES_DIR, identity_params_bytes, version_bytes
 from .packages import PackageError, anchors_from_dir, contracts, load_anchor, package_prefix, verify_packages
 from .verify import BundleError, load_bundle
 
@@ -106,7 +107,7 @@ class FabricGate:
     def __init__(self, *, bundle_dir: Path, anchors_dir: Path, state_dir: Path, domain: str, policy_root: Path,
                  status_dir: Optional[Path] = None, max_staleness_seconds: Optional[float] = None,
                  policy_sync: Optional[PolicySync] = None, trust_dir: Optional[Path] = None,
-                 delegation_dir: Optional[Path] = None):
+                 delegation_dir: Optional[Path] = None, expected_identity: Optional[dict] = None):
         self.bundle_dir = Path(bundle_dir)
         self.anchors_dir = Path(anchors_dir)
         self.state_dir = Path(state_dir)
@@ -120,6 +121,8 @@ class FabricGate:
         # (DELEGATION_TRUST_DIR). The bundle carries the same files; a difference is refused (fabric G3).
         self.trust_dir = Path(trust_dir) if trust_dir else self.policy_root / "platform/lineage/trust-config"
         self.delegation_dir = Path(delegation_dir) if delegation_dir else self.policy_root / "tools/dev-gateway/out"
+        # The identity parameters this boundary runs with (its IdP issuer and audience). None: not compared (fabric G5).
+        self.expected_identity = expected_identity
         # Without a policy_sync (tests, the in-process harness) there is no OPA to confirm; the boundary always attaches one.
         self.policy_confirmed = policy_sync is None
         self._active: Optional[Admitted] = None
@@ -359,6 +362,12 @@ class FabricGate:
                 continue
             if local() != data:
                 raise LocalDrift(f"this boundary's copy of {path} differs from the verified bundle")
+        # The shapes a boundary validates against are the bundle's exactly: an extra local shape changes what is enforced.
+        bundled = {path.rsplit("/", 1)[1] for path in contents if path.startswith("ontology/shapes/")}
+        local_shapes = {path.name for path in (self.policy_root / SHAPES_DIR).glob("*.ttl")}
+        if bundled and local_shapes != bundled:
+            extra = sorted(local_shapes - bundled) or sorted(bundled - local_shapes)
+            raise LocalDrift(f"this boundary's shapes differ from the verified bundle: {extra[0]}")
 
     def _local_copy(self, path: str):
         """A callable returning the local bytes for a bundle path this boundary still reads from its own image, or None.
@@ -367,6 +376,7 @@ class FabricGate:
         (fabric G1b). The contracts are: the boundary's code reads its own domain's product fields from the image, so a
         contract the bundle changed is refused until the image matches it. The trust and the gateways are compared with
         the mounts the boundary reads (fabric G3): a bundle that changes them is refused until the mounts change too.
+        The shared core, its shapes and its identity parameters are compared as well (fabric G5).
         """
         if path.endswith(("/PACKAGE.json", "/PACKAGE.sig")):
             return None  # the owner's signature files: they are verified, not compared to a local copy
@@ -377,7 +387,24 @@ class FabricGate:
             return self._mounted(self.trust_dir / path[len("trust/"):])
         if path == "delegation/gateways.json":  # the gateways the boundary accepts delegated calls from
             return self._mounted(self.delegation_dir / "gateways.json")
-        return None  # delegation/agents.json: no boundary reads it, so there is no copy to compare
+        if path.startswith(CORE_PREFIX):
+            return self._core_copy(path)
+        return None
+
+    def _core_copy(self, path: str):
+        """The shared core as this boundary's image carries it (fabric G5): the ontology, the version derived from it, the
+        shapes, and the identity parameters it runs with."""
+        if path == "ontology/fintech-core.ttl":
+            return self._mounted(self.policy_root / CORE_ONTOLOGY)
+        if path == "ontology/version.json":
+            target = self.policy_root / CORE_ONTOLOGY
+            return (lambda: version_bytes(target.read_text())) if target.exists() else (lambda: b"")
+        if path.startswith("ontology/shapes/"):
+            return self._mounted(self.policy_root / SHAPES_DIR / path[len("ontology/shapes/"):])
+        if path == IDENTITY_PATH and self.expected_identity is not None:
+            expected = identity_params_bytes(self.expected_identity)
+            return lambda: expected
+        return None
 
     @staticmethod
     def _mounted(target: Path):

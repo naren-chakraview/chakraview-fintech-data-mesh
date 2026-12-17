@@ -44,8 +44,9 @@ source absent (fabric down) ──▶ admit the last verified copy, if one exist
 source present but invalid  ──▶ refuse, even when a verified copy exists
 ```
 
-The OPA containers load their policy from the published bundle files, read-only, so the policy that decides is the
-policy the boundary verified.
+Each OPA starts with no policy. Its boundary loads the policy bytes it verified from the bundle, reads them back to
+confirm OPA serves exactly those bytes, and repeats that on each pull. So the policy that decides is the policy the
+boundary verified (fabric G1b).
 
 **Outage.** When the source is absent, a boundary keeps enforcing its last verified copy and records
 `fabric_unreachable_since` in its status. The next good pull clears it. With `FABRIC_MAX_STALENESS_SECONDS` set, data
@@ -59,7 +60,8 @@ an outage stays in force on that boundary until the fabric returns. Writes are n
 | Platform guardrails | The bundle's guardrails, signed as the platform package | The platform governance key | Every boundary's OPA, together with the domain policy: both must allow | The platform governance key |
 | A domain's policy and product contract fields (`allow_agents`, `agent_writes`, classifications, `write_kind`, `subject_consent`) | That domain's policy and `contracts.json`, signed as its package | That domain's key | That domain's boundary, which verifies the package against its pinned anchor | That domain's key only |
 | The bundle manifest and catalog | `manifest.json` and `manifest.sig`, signed by the fabric key | The fabric, by publishing. It cannot change a domain's package | Each boundary on admit and on each pull. The catalog routes from the verified bundle | The fabric key |
-| Producer and delegation trust | `trust/` and `delegation/` in the bundle, and the copies each boundary mounts | Whoever changes the repo copy that is mounted | The boundary's mounted copies. The bundle's copies are not compared (see residuals) | Whoever can change the mounted copy |
+| Producer and delegation trust | `trust/` and `delegation/gateways.json` in the bundle, and the copies each boundary mounts | Whoever changes the repo copy that is mounted | On admit and each pull, the boundary compares the bundle's copies with its mounts. A difference is refused (fabric G3) | Whoever can change the mounted copy |
+| Shared core: the ontology, the shapes and the identity parameters | `ontology/` in the bundle, signed as the `core` package | The core steward key | Each boundary on admit and each pull: its image's core, version, shapes and identity parameters must match the bundle, and the shapes must be the bundle's exact set (fabric G5) | The core steward key only |
 | Product attestations | Each domain's attestation directory | The producing boundary, with its own key | Readers verify the signature against that product's expected producer | That product's producer key only |
 | Audit records | Each boundary's outbox, hash-chained | The boundary writes its own outbox | The collector verifies the chain and reports edits and gaps | The boundary, by rewriting its own file. Checkpoints the fabric signed are what show it |
 | Grants | One Postgres table shared by the boundaries | Consent and admin flows | Each boundary checks the grant for its own products | Whoever can write the shared table (see residuals) |
@@ -69,6 +71,7 @@ an outage stays in force on that boundary until the fabric returns. Writes are n
 | Key | Held by | Pinned in | Signs | If it is compromised |
 |---|---|---|---|---|
 | Platform governance | Platform team | Each boundary's read-only anchors (`platform.pub`) | The platform package (guardrails) | Any guardrail, on every domain. It cannot change a domain's package |
+| Core steward: the shared core (ontology, shapes, identity parameters) | The shared-core owners | Each boundary's anchors (`core.pub`) | The core package | The shared vocabulary and shapes every boundary validates against. It cannot change a domain's package, and a different key from the platform's |
 | Fabric | Fabric service | Each boundary's anchors (`fabric.pub`) | Bundle manifest, catalog, evidence checkpoints | A false bundle or catalog, and false checkpoints. It cannot change a domain's package, sign an attestation, or read data |
 | One per domain: accounts, counterparties, market-data, risk-compliance, transactions | That domain's owners | That domain's anchor (`<domain>.pub`) | That domain's policy package | That domain's rules only |
 | Producers: `accounts-boundary`, `risk-compliance-boundary`, `nightly-batch` | Each producer's workload | Lineage `producers.json`, mounted read-only | Attestations for the products that producer owns | Forged attestations for those products. `nightly-batch` covers `accounts/account-master` only |
@@ -148,8 +151,9 @@ contract. A boundary therefore only runs trust the bundle has signed. It does no
 new producer key still needs the mount updated and the boundary's trust rebuilt. The fabric refuses the change until the
 two agree.
 
-**Not compared.** `delegation/agents.json` has no copy to compare: no boundary reads it. It is signed with the bundle, but
-nothing enforces it yet.
+**The agent registry is not in the bundle (G5).** `delegation/agents.json` named each agent's roles, and no boundary
+enforced it. The domains' signed `allow_agents` is what governs which agent may act on a product, so the registry was
+removed from the bundle rather than enforced.
 
 **Checked.** `tests/unit/test_fabric_gate.py`: a gateway list with different bytes is refused, a trust key the mount does
 not hold is refused, and matching mounts admit. With the comparison removed, two of these fail. Live: all five boundaries
@@ -176,6 +180,32 @@ discovery, the gateway and Fuseki are unreachable, and the IdP and the boundarie
 it by design, and a token from the IdP is the only credential an agent holds. The live check runs a probe container on
 the agent's network with the agent's image, because the agents are one-shot and their own network namespace is released
 when they exit.
+
+## Finding: the shared core was signed only by the fabric (G5)
+
+**Before.** The ontology, the shapes and the identity parameters travelled in the bundle, under the fabric's manifest
+signature alone. No owner signed them, and no boundary compared its image with them. So the fabric could publish any
+vocabulary, and a boundary validated writes against its image without anything tying that image to the bundle.
+
+**After.** The core is a package of its own, `core`, with the prefix `ontology/`. It is signed under the core steward's
+key, which is separate from the platform's guardrails key, and it has a pinned anchor (`core.pub`) and a sequence like
+the other packages. On admit and on each pull, a boundary compares its image's core, the version derived from it, its
+shapes and its identity parameters with the verified package, as it compares its trust. The identity parameters are the
+ones the boundary runs with, its IdP issuer and audience and the customer-IRI rule, so a boundary configured for a
+different issuer is refused. The shapes must be the bundle's exact set, because validation loads every shape in the
+directory.
+
+**Checked.** `tests/unit/test_core_package.py`: a shape the fabric edits and re-signs in the manifest is refused; a
+boundary whose image carries a different core is refused at admit; an extra shape in the image is refused; an older core
+package inside a newer bundle is refused by sequence, and a matching image activates a higher sequence; a boundary with
+another identity is refused, and the matching identity admits; a core signed with the platform's key is refused. With
+the comparison removed, two of these fail.
+
+**Residuals.** The identity parameters in the dev bundle are the dev stack's values. A production bundle must sign the
+production issuer and audience, or every boundary refuses it, which is the intended failure. The customer-IRI rule is a
+string in the core, and the code that implements it is pinned by the golden vectors in `semantics/core/identity-vectors.json`,
+not by a comparison at run time. The core steward's key is a separate key here; in production it sits with the
+shared-core owners, not the platform team.
 
 ## The seam
 

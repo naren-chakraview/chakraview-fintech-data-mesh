@@ -19,6 +19,7 @@ for entry in (REPO, REPO / "platform"):
 
 from fabric.bundle import canonical as bundle_canonical  # noqa: E402
 from fabric.bundle import build_manifest  # noqa: E402
+from fabric.core import core_files  # noqa: E402
 from fabric.packages import (  # noqa: E402
     PackageError, canonical, contracts, policy_files, sign_packages, verify_packages,
 )
@@ -27,10 +28,15 @@ DOMAINS = ["accounts", "counterparties", "market-data", "risk-compliance", "tran
 
 
 def _write_keys(keys_dir: Path) -> dict:
-    keys = {"platform": Ed25519PrivateKey.generate()}
+    keys = {"platform": Ed25519PrivateKey.generate(), "core": Ed25519PrivateKey.generate()}
     keys.update({d: Ed25519PrivateKey.generate() for d in DOMAINS})
     for name, key in keys.items():
-        path = keys_dir / "platform.key" if name == "platform" else keys_dir / "domains" / f"{name}.key"
+        if name == "platform":
+            path = keys_dir / "platform.key"
+        elif name == "core":
+            path = keys_dir / "core.key"
+        else:
+            path = keys_dir / "domains" / f"{name}.key"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                            serialization.NoEncryption()))
@@ -43,7 +49,7 @@ def signed(tmp_path):
     keys_dir = tmp_path / "keys"
     packages = tmp_path / "packages"
     anchors = _write_keys(keys_dir)
-    files = policy_files(REPO)
+    files = {**policy_files(REPO), **core_files(REPO)}
     sign_packages(REPO, keys_dir, packages)
     return files, anchors, packages
 
@@ -51,8 +57,8 @@ def signed(tmp_path):
 def _bundle(files, packages_dir):
     """What the fabric publishes: the policy files plus every package file, as the bundle carries them."""
     bundle = dict(files)
-    for name in ["platform"] + DOMAINS:
-        prefix = "guardrails/" if name == "platform" else f"domains/{name}/"
+    for name in ["platform", "core"] + DOMAINS:
+        prefix = "guardrails/" if name == "platform" else "ontology/" if name == "core" else f"domains/{name}/"
         bundle[f"{prefix}PACKAGE.json"] = (packages_dir / name / "PACKAGE.json").read_bytes()
         bundle[f"{prefix}PACKAGE.sig"] = (packages_dir / name / "PACKAGE.sig").read_bytes()
     return bundle
@@ -63,7 +69,7 @@ def test_every_domain_and_the_platform_has_a_signed_package(signed):
 
     verified = verify_packages(_bundle(files, packages), anchors)
 
-    assert set(verified) == {"platform", *DOMAINS}
+    assert set(verified) == {"platform", "core", *DOMAINS}
 
 
 def test_a_domain_package_lists_its_policy_and_its_contracts(signed):

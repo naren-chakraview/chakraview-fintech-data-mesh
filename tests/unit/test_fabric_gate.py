@@ -38,6 +38,7 @@ def world(tmp_path):
     policy_root = tmp_path / "policy"
     shutil.copytree(REPO / "platform/governance", policy_root / "platform/governance")
     shutil.copytree(REPO / "domains", policy_root / "domains")
+    shutil.copytree(REPO / "semantics", policy_root / "semantics")  # the shared core and its shapes (fabric G5)
     # The trust and gateways the boundary reads from its mounts (fabric G3): the bundle's copies must match them.
     shutil.copytree(REPO / "platform/lineage/trust-config", policy_root / "platform/lineage/trust-config")
     (policy_root / "tools/dev-gateway/out").mkdir(parents=True)

@@ -7,7 +7,6 @@ holds no bootstrap tokens. `collect` is the one place that decides what the bund
 import base64
 import hashlib
 import json
-import re
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +16,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .catalog import build_catalog
+from .core import core_files
 from .packages import DEFAULT_PACKAGES, load_package_files, policy_files
 
 DOMAINS = ["accounts", "counterparties", "market-data", "risk-compliance", "transactions"]
@@ -25,46 +25,22 @@ BUNDLE_FORMAT = "fabric-governance-bundle/v1"
 SIGNATURE_ALGORITHM = "Ed25519"
 FABRIC_DIR = Path(__file__).resolve().parent
 
-# Identity-library parameters the boundaries need. Never the HMAC key that mints customer IRIs: that stays with the
-# boundary that mints (FINTECH_IRI_KEY), and the bundle carries only the rule it follows.
-IDENTITY_PARAMS = {
-    "idp_issuer": "http://dev-idp:8090",
-    "audience": "data-mesh",
-    "principal_claim": "sub",
-    "customer_iri": {"rule": "hmac-sha256(normalize(email) + '|' + normalize(kyc_id))", "key_in_bundle": False},
-}
-
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-def _core_version(core_ttl: str) -> str:
-    match = re.search(r'owl:versionInfo\s+"([^"]+)"', core_ttl)
-    if not match:
-        raise ValueError("the core ontology has no owl:versionInfo")
-    return match.group(1)
-
 
 def collect(repo: Path) -> Dict[str, bytes]:
     """Every file the bundle carries, keyed by its path inside the bundle (always with forward slashes)."""
     repo = Path(repo)
     files: Dict[str, bytes] = dict(policy_files(repo))  # guardrails, and each domain's Rego and contracts
 
-    core = (repo / "semantics/core/fintech-core.ttl").read_text()
-    files["ontology/fintech-core.ttl"] = core.encode()
-    for path in sorted((repo / "semantics/shapes").glob("*.ttl")):
-        files[f"ontology/shapes/{path.name}"] = path.read_bytes()
-    files["ontology/version.json"] = (json.dumps({"core": _core_version(core)}, sort_keys=True) + "\n").encode()
-
-    files["identity/params.json"] = (json.dumps(IDENTITY_PARAMS, sort_keys=True) + "\n").encode()
+    files.update(core_files(repo))  # the shared core: ontology, shapes and identity parameters (its own package, G5)
 
     trust = repo / "platform/lineage/trust-config"
     files["trust/producers.json"] = (trust / "producers.json").read_bytes()
     for path in sorted(trust.glob("*.pub")):  # public keys only; never a .key file
         files[f"trust/{path.name}"] = path.read_bytes()
 
-    files["delegation/agents.json"] = (FABRIC_DIR / "config/agents.json").read_bytes()
     files["catalog/products.json"] = (json.dumps(build_catalog(repo), sort_keys=True, indent=2) + "\n").encode()
     # The gateways boundaries accept delegated tokens from, with their public keys (make trust-keys writes it).
     gateways = repo / "tools/dev-gateway/out/gateways.json"
@@ -73,7 +49,7 @@ def collect(repo: Path) -> Dict[str, bytes]:
     files["delegation/gateways.json"] = gateways.read_bytes()
 
     # The signed policy packages (F3): each owner's signature over its own files. Run `make fabric-sign` first.
-    for name in ["platform"] + sorted(d for d in DOMAINS):
+    for name in ["platform", "core"] + sorted(d for d in DOMAINS):
         files.update(load_package_files(DEFAULT_PACKAGES, name))
     return files
 

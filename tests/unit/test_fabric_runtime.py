@@ -47,6 +47,7 @@ def world(tmp_path):
     policy_root = tmp_path / "policy"
     shutil.copytree(REPO / "platform/governance", policy_root / "platform/governance")
     shutil.copytree(REPO / "domains", policy_root / "domains")
+    shutil.copytree(REPO / "semantics", policy_root / "semantics")  # the shared core and its shapes (fabric G5)
     # The trust and gateways the boundary reads from its mounts (fabric G3): the bundle's copies must match them.
     shutil.copytree(REPO / "platform/lineage/trust-config", policy_root / "platform/lineage/trust-config")
     (policy_root / "tools/dev-gateway/out").mkdir(parents=True)
@@ -112,13 +113,14 @@ def test_a_pull_refuses_an_equal_revision_with_different_content(world):
     g = gate(world)
     g.admit()
     changed = collect(REPO)
-    changed["identity/params.json"] = b'{"audience": "other"}\n'  # re-signed, same revision, different content
+    changed["ontology/identity-params.json"] = b'{"audience": "other"}\n'  # re-signed, same revision, different content
 
     publish(world["bundle"], 5, changed)
     result = g.pull(T0)
 
     assert result == "refused"
-    assert "refusing a rewritten bundle" in g.last_refusal["reason"]
+    # The core steward's signature no longer covers the edited file, so the package refuses it before the revision check.
+    assert "core: a file changed after the owner signed it: ontology/identity-params.json" in g.last_refusal["reason"]
 
 
 def test_a_pull_never_activates_the_running_revision_again(world):
@@ -253,7 +255,7 @@ def test_a_stale_boundary_refuses_data_reads_with_503_before_anything_else(world
             domain=DOMAIN, domains_dir=REPO / "domains", fixtures_dir=REPO / "platform/boundary/fixtures",
             lineage_dir=REPO / "platform/lineage/attestations",
             lineage_trust_dir=REPO / "platform/lineage/trust-config",
-            policy_root=REPO, idp_jwks_url="http://idp.invalid/jwks", idp_issuer="http://idp.invalid",
+            policy_root=REPO, idp_jwks_url="http://idp.invalid/jwks", idp_issuer="http://dev-idp:8090",
             idp_audience="data-mesh", fuseki_endpoints={}, grant_store="memory",
             delegation_trust_dir=REPO / "tools/dev-gateway/out", proposal_state_dir=world["tmp"] / "props",
             writer_key_path=world["tmp"] / "no-key", boundary_spiffe_id="spiffe://test/ns/risk-compliance/sa/boundary",
