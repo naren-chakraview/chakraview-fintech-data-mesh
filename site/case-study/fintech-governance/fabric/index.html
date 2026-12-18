@@ -1,0 +1,2406 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Production-grade data mesh reference implementation for fintech: Apache Iceberg lakehouse, decentralized domain ownership, unified analytics, federated governance, enterprise observability.
+">
+      
+      
+      
+        <link rel="canonical" href="https://naren-chakraview.github.io/fintech-data-mesh/case-study/fintech-governance/fabric/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/logo.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.6">
+    
+    
+      
+        <title>The fabric: one boundary per domain, a signed bundle, and evidence that cannot be forged - Chakra Commerce — Fintech Data Mesh</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.484c7ddc.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="blue" data-md-color-accent="cyan">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#the-fabric-one-boundary-per-domain-a-signed-bundle-and-evidence-that-cannot-be-forged" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../../.." title="Chakra Commerce — Fintech Data Mesh" class="md-header__button md-logo" aria-label="Chakra Commerce — Fintech Data Mesh" data-md-component="logo">
+      
+  <img src="../../../assets/logo.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Chakra Commerce — Fintech Data Mesh
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              The fabric: one boundary per domain, a signed bundle, and evidence that cannot be forged
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="blue" data-md-color-accent="cyan"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="blue" data-md-color-accent="cyan"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/naren-chakraview/chakraview-fintech-data-mesh" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    naren-chakraview/chakraview-fintech-data-mesh
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../architecture/00-overview/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Architecture
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../domains/transactions/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Domains
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../platform/governance/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Platform
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../production/deployment/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Production
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../fintech-semantic-integration/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Case Studies
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../adrs/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  ADRs
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="Chakra Commerce — Fintech Data Mesh" class="md-nav__button md-logo" aria-label="Chakra Commerce — Fintech Data Mesh" data-md-component="logo">
+      
+  <img src="../../../assets/logo.svg" alt="logo">
+
+    </a>
+    Chakra Commerce — Fintech Data Mesh
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/naren-chakraview/chakraview-fintech-data-mesh" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    naren-chakraview/chakraview-fintech-data-mesh
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../architecture/00-overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../architecture/data-mesh-principles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data Mesh Principles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../architecture/iceberg-design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Iceberg Design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../architecture/real-time-vs-analytics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Real-Time vs Analytics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Domains
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Domains
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../domains/transactions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Transactions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../domains/accounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Accounts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../domains/risk-compliance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Risk & Compliance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../domains/counterparties/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Counterparties
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../domains/market-data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Market Data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Platform
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Platform
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../platform/governance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Governance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../platform/discovery/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Discovery Portal
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../platform/observability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Observability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Production
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Production
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../production/deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../production/scaling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scaling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../production/troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../production/trade-offs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trade-offs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../fintech-semantic-integration/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case Studies
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Case Studies
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fintech-semantic-integration/federation-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Federation Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fintech-semantic-integration/BLOG-SHIFT-LEFT-SEMANTICS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Shift-Left Semantics Blog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fintech-semantic-integration/semantic-drift/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Semantic Drift: Before and After
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fintech-semantic-integration/semantic-drift-before/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Before: The Drifted Design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fintech-semantic-integration/semantic-drift-after/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    After: The Fixed Design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fintech-semantic-integration/semantic-core-migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Semantic Core Migration and Identity Runbook
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../trust-gaps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trust Gaps: Before and After
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agent-gaps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agents as Governed Participants: Before and After
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../adrs/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADRs
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    ADRs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../adrs/ADR-0001-data-mesh/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0001 Data Mesh Pattern
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../adrs/ADR-0002-iceberg/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0002 Iceberg Choice
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../adrs/ADR-0003-governance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0003 Governance Model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../adrs/ADR-0004-real-time/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0004 Real-Time Strategy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+  
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-gaps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The gaps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-fabric-is-and-what-it-is-not" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the fabric is, and what it is not
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-a-boundary-admits-a-bundle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How a boundary admits a bundle
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-each-thing-lives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where each thing lives
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#trust-roots" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trust roots
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-bundle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The bundle
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#finding-the-policy-engine-was-reachable-from-the-agents-g1-g1b" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Finding: the policy engine was reachable from the agents (G1, G1b)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#finding-an-owners-older-package-could-be-replayed-in-a-newer-bundle-g2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Finding: an owner's older package could be replayed in a newer bundle (G2)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#finding-the-bundles-trust-and-gateways-were-not-what-the-boundary-read-g3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Finding: the bundle's trust and gateways were not what the boundary read (G3)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#finding-the-agents-still-shared-a-network-with-the-storage-g4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Finding: the agents still shared a network with the storage (G4)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#finding-the-shared-core-was-signed-only-by-the-fabric-g5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Finding: the shared core was signed only by the fabric (G5)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-seam" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The seam
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-seven-demos" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The seven demos
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#run-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run it
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#residuals" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Residuals
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-to-read-next" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where to read next
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="the-fabric-one-boundary-per-domain-a-signed-bundle-and-evidence-that-cannot-be-forged">The fabric: one boundary per domain, a signed bundle, and evidence that cannot be forged<a class="headerlink" href="#the-fabric-one-boundary-per-domain-a-signed-bundle-and-evidence-that-cannot-be-forged" title="Permanent link">&para;</a></h1>
+<p>The trust gaps page showed that every read proves who is asking, which workload, and what a grant allows. That still left
+one shared process deciding for every domain, one key that signed for every domain, and a discovery service that said
+nothing about which boundary to ask. The fabric control plane fixes those. This page is the evidence, in the same form
+as the trust gaps: the "before" column describes the state at the <code>fabric-before</code> tag, the "after" column is the live
+code, and each gap has a demo and a test. The before state is described, not re-run: the tag is kept so the old code can
+be read, but the demos show the new behaviour.</p>
+<h2 id="the-gaps">The gaps<a class="headerlink" href="#the-gaps" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Gap</th>
+<th>Before (<code>fabric-before</code>)</th>
+<th>After (live code)</th>
+<th>How it is caught now</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>F1</strong> One process decides for every domain</td>
+<td>One boundary, one OPA, one signing key, one product table. A request for any domain's product reached the same process.</td>
+<td>One boundary per domain (<code>boundary-&lt;domain&gt;</code>), each with its own OPA (<code>opa-&lt;domain&gt;</code>), its own delegation sidecar, its own SPIFFE ID (<code>spiffe://chakracommerce.com/ns/&lt;domain&gt;/sa/boundary</code>), its own writer key and its own proposal state. A boundary serves only its own domain's products and answers 404 <code>this boundary does not serve this product</code> for any other, on every route. nginx routes each product path to its domain's boundary.</td>
+<td><code>tests/trust/test_domain_boundaries.py</code>, <code>tests/unit/test_compose_doors.py</code>, <code>tests/unit/test_domain_signing.py</code></td>
+</tr>
+<tr>
+<td><strong>F2</strong> No governance bundle</td>
+<td>Each boundary read policy and keys from its own checkout. Nothing said which policy a boundary was running.</td>
+<td>The fabric builds a governance bundle: platform guardrails, the core ontology and shapes (with the core version), identity parameters, the producer and gateway trust (public keys only), the agent registry, each domain's policy, and the catalog. The manifest lists a SHA-256 and size for every file and is signed with the fabric's Ed25519 key. Secrets never enter it.</td>
+<td><code>tests/unit/test_fabric_bundle.py</code></td>
+</tr>
+<tr>
+<td><strong>F3</strong> One key signs for everything, and the fabric could edit rules</td>
+<td>The platform wrote every rule. Nothing separated who owns a domain's rules from who distributes them.</td>
+<td>Each domain signs its own package (its Rego and <code>contracts.json</code>), and the platform signs the guardrails. A verifier takes the public keys from anchors the boundary pins, never from the bundle. A rule the fabric changes is refused even when the fabric re-signs the bundle.</td>
+<td><code>tests/unit/test_signed_policy.py</code>, demo <code>demo_3_fabric_edits_policy.py</code></td>
+</tr>
+<tr>
+<td><strong>F4</strong> Boundaries trust whatever arrives, and fail open</td>
+<td>A boundary started on whatever files it found, and followed a rollback without noticing.</td>
+<td>A boundary admits the bundle at startup and pulls it on an interval. It refuses a tampered bundle, a lower or equal revision that changes content, and a policy copy that differs from the verified bytes. It activates a newer bundle in one step. With the source gone, it keeps enforcing its last good bundle, records <code>fabric_unreachable_since</code>, and never fails open. Max staleness is optional and off by default. <code>/fabric/status</code> runs on a loopback admin port, and <code>python -m fabric.drift</code> reads every boundary's status file. Each audit record names the bundle it was decided under.</td>
+<td><code>tests/unit/test_fabric_gate.py</code>, <code>tests/unit/test_fabric_runtime.py</code>, demos <code>demo_2_fabric_down.py</code>, <code>demo_4_rollback_refused.py</code>, <code>demo_7_drift.py</code></td>
+</tr>
+<tr>
+<td><strong>F5</strong> Evidence is a file anyone can edit</td>
+<td>Audit records lived in one index. An edited record looked like an original.</td>
+<td>Each boundary appends every audit record to its own hash-chained outbox. The collector verifies those chains and ingests them into an append-only evidence log, with checkpoints signed by the fabric key. An edited or removed record is detected. The fabric answers lineage and accepted-under questions from metadata only, and indexes only attestations that verify with public trust. The fabric holds no producer key. Withholding a record is not detected.</td>
+<td><code>tests/unit/test_fabric_evidence.py</code>, <code>tests/unit/test_fabric_outbox.py</code>, demo <code>demo_5_forged_evidence.py</code></td>
+</tr>
+<tr>
+<td><strong>F6</strong> Discovery is a YAML portal with no route</td>
+<td>An agent asked the portal, which named no boundary and signed nothing.</td>
+<td>The fabric's catalog is part of the bundle. It names each product's owning boundary, read path, purpose requirement, the shared core terms it uses, whether a grant is required and what it covers, whether agents are allowed, and the agent write tier. Routing reads only the signed contract fields, and inferred metadata can order results but never routes or grants access. The catalog's facts must match the domain's signed contract, which is checked on load.</td>
+<td><code>tests/unit/test_fabric_catalog.py</code></td>
+</tr>
+<tr>
+<td><strong>F7</strong> Nothing shows the whole chain</td>
+<td>Each property was claimed in prose.</td>
+<td><code>make fabric-demo</code> runs seven before-and-after demos in CI. Each prints its before and after line and asserts its result.</td>
+<td><code>.github/workflows/fabric-demo.yml</code>, <code>examples/fabric-gaps/</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-the-fabric-is-and-what-it-is-not">What the fabric is, and what it is not<a class="headerlink" href="#what-the-fabric-is-and-what-it-is-not" title="Permanent link">&para;</a></h2>
+<p>The fabric distributes what must be shared for the mesh to mean anything, and it records what happened. It does not
+decide access, it does not hold a data-signing key, and it does not serve rows or proxy a data call. Each boundary
+enforces with the bundle it verified, and it keeps enforcing if the fabric goes away.</p>
+<ul>
+<li>It <strong>signs</strong> the bundle, the catalog and the evidence checkpoints, with the fabric key.</li>
+<li>It <strong>cannot</strong> change a domain's rule without that domain's key, and it cannot change a boundary's answer for a
+  request.</li>
+<li>A boundary <strong>does not</strong> read the fabric on a request. It admits the bundle at startup, then pulls it every
+  <code>FABRIC_PULL_INTERVAL_SECONDS</code> (default 60). A pulled bundle is activated in one step, only when its revision is
+  higher than the running one. An equal or lower revision is never activated.</li>
+</ul>
+<h2 id="how-a-boundary-admits-a-bundle">How a boundary admits a bundle<a class="headerlink" href="#how-a-boundary-admits-a-bundle" title="Permanent link">&para;</a></h2>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>bundle source (fabric)  ──▶ verify fabric signature on manifest.json
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>                        ──▶ verify each domain and platform package against the pinned anchor for that signer
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>                        ──▶ refuse a lower revision, or the same revision with other content (rollback)
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>                        ──▶ compare this boundary&#39;s own policy copy with the verified bytes
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>                        ──▶ keep the verified copy; admit; every audit record names this revision
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>source absent (fabric down) ──▶ admit the last verified copy, if one exists; otherwise refuse to start
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>source present but invalid  ──▶ refuse, even when a verified copy exists
+</span></code></pre></div>
+<p>Each OPA starts with no policy. Its boundary loads the policy bytes it verified from the bundle, reads them back to
+confirm OPA serves exactly those bytes, and repeats that on each pull. So the policy that decides is the policy the
+boundary verified (fabric G1b).</p>
+<p><strong>Outage.</strong> When the source is absent, a boundary keeps enforcing its last verified copy and records
+<code>fabric_unreachable_since</code> in its status. The next good pull clears it. With <code>FABRIC_MAX_STALENESS_SECONDS</code> set, data
+reads fail closed with 503 once the copy is older than that. The setting is off by default. Unset, a rule revoked during
+an outage stays in force on that boundary until the fabric returns. Writes are not gated by the setting.</p>
+<h2 id="where-each-thing-lives">Where each thing lives<a class="headerlink" href="#where-each-thing-lives" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>What</th>
+<th>Lives in</th>
+<th>Who can change it</th>
+<th>Enforced by</th>
+<th>Who could forge it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Platform guardrails</td>
+<td>The bundle's guardrails, signed as the platform package</td>
+<td>The platform governance key</td>
+<td>Every boundary's OPA, together with the domain policy: both must allow</td>
+<td>The platform governance key</td>
+</tr>
+<tr>
+<td>A domain's policy and product contract fields (<code>allow_agents</code>, <code>agent_writes</code>, classifications, <code>write_kind</code>, <code>subject_consent</code>)</td>
+<td>That domain's policy and <code>contracts.json</code>, signed as its package</td>
+<td>That domain's key</td>
+<td>That domain's boundary, which verifies the package against its pinned anchor</td>
+<td>That domain's key only</td>
+</tr>
+<tr>
+<td>The bundle manifest and catalog</td>
+<td><code>manifest.json</code> and <code>manifest.sig</code>, signed by the fabric key</td>
+<td>The fabric, by publishing. It cannot change a domain's package</td>
+<td>Each boundary on admit and on each pull. The catalog routes from the verified bundle</td>
+<td>The fabric key</td>
+</tr>
+<tr>
+<td>Producer and delegation trust</td>
+<td><code>trust/</code> and <code>delegation/gateways.json</code> in the bundle, and the copies each boundary mounts</td>
+<td>Whoever changes the repo copy that is mounted</td>
+<td>On admit and each pull, the boundary compares the bundle's copies with its mounts. A difference is refused (fabric G3)</td>
+<td>Whoever can change the mounted copy</td>
+</tr>
+<tr>
+<td>Shared core: the ontology, the shapes and the identity parameters</td>
+<td><code>ontology/</code> in the bundle, signed as the <code>core</code> package</td>
+<td>The core steward key</td>
+<td>Each boundary on admit and each pull: its image's core, version, shapes and identity parameters must match the bundle, and the shapes must be the bundle's exact set (fabric G5)</td>
+<td>The core steward key only</td>
+</tr>
+<tr>
+<td>Product attestations</td>
+<td>Each domain's attestation directory</td>
+<td>The producing boundary, with its own key</td>
+<td>Readers verify the signature against that product's expected producer</td>
+<td>That product's producer key only</td>
+</tr>
+<tr>
+<td>Audit records</td>
+<td>Each boundary's outbox, hash-chained</td>
+<td>The boundary writes its own outbox</td>
+<td>The collector verifies the chain and reports edits and gaps</td>
+<td>The boundary, by rewriting its own file. Checkpoints the fabric signed are what show it</td>
+</tr>
+<tr>
+<td>Grants</td>
+<td>One Postgres table shared by the boundaries</td>
+<td>Consent and admin flows</td>
+<td>Each boundary checks the grant for its own products</td>
+<td>Whoever can write the shared table (see residuals)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="trust-roots">Trust roots<a class="headerlink" href="#trust-roots" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Held by</th>
+<th>Pinned in</th>
+<th>Signs</th>
+<th>If it is compromised</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Platform governance</td>
+<td>Platform team</td>
+<td>Each boundary's read-only anchors (<code>platform.pub</code>)</td>
+<td>The platform package (guardrails)</td>
+<td>Any guardrail, on every domain. It cannot change a domain's package</td>
+</tr>
+<tr>
+<td>Core steward: the shared core (ontology, shapes, identity parameters)</td>
+<td>The shared-core owners</td>
+<td>Each boundary's anchors (<code>core.pub</code>)</td>
+<td>The core package</td>
+<td>The shared vocabulary and shapes every boundary validates against. It cannot change a domain's package, and a different key from the platform's</td>
+</tr>
+<tr>
+<td>Fabric</td>
+<td>Fabric service</td>
+<td>Each boundary's anchors (<code>fabric.pub</code>)</td>
+<td>Bundle manifest, catalog, evidence checkpoints</td>
+<td>A false bundle or catalog, and false checkpoints. It cannot change a domain's package, sign an attestation, or read data</td>
+</tr>
+<tr>
+<td>One per domain: accounts, counterparties, market-data, risk-compliance, transactions</td>
+<td>That domain's owners</td>
+<td>That domain's anchor (<code>&lt;domain&gt;.pub</code>)</td>
+<td>That domain's policy package</td>
+<td>That domain's rules only</td>
+</tr>
+<tr>
+<td>Producers: <code>accounts-boundary</code>, <code>risk-compliance-boundary</code>, <code>nightly-batch</code></td>
+<td>Each producer's workload</td>
+<td>Lineage <code>producers.json</code>, mounted read-only</td>
+<td>Attestations for the products that producer owns</td>
+<td>Forged attestations for those products. <code>nightly-batch</code> covers <code>accounts/account-master</code> only</td>
+</tr>
+</tbody>
+</table>
+<p>No key signs for every domain, and the fabric holds no key that signs data.</p>
+<h2 id="the-bundle">The bundle<a class="headerlink" href="#the-bundle" title="Permanent link">&para;</a></h2>
+<p>Format <code>fabric-governance-bundle/v1</code>. The revision is a whole number that only goes up.</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>manifest.json   format, revision, issued_at, signature_algorithm, and files: {path: {sha256, size}}
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>manifest.sig    Ed25519 signature by the fabric key over the exact bytes of manifest.json
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>files/          every file the manifest lists: guardrails, ontology, identity, trust, delegation,
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>                catalog/products.json, domains, and each signed package with its PACKAGE.json
+</span></code></pre></div>
+<p>A verifier checks the fabric signature, then each file's digest, then each package against its pinned anchor, then the
+revision, then the boundary's own contract copy.</p>
+<h2 id="finding-the-policy-engine-was-reachable-from-the-agents-g1-g1b">Finding: the policy engine was reachable from the agents (G1, G1b)<a class="headerlink" href="#finding-the-policy-engine-was-reachable-from-the-agents-g1-g1b" title="Permanent link">&para;</a></h2>
+<p><strong>Before.</strong> Each domain's OPA ran <code>opa run --server</code> on <code>0.0.0.0:8181</code> with no authentication, on the <code>internal</code> network.
+The agents were on that network too. OPA 1.0.0 accepted an unauthenticated policy write, so one HTTP call from the agent
+replaced a domain's access policy. That bypassed the domain signature, the fabric bundle, the guardrails and the
+boundary's verification, and no unit test saw it because the tests do not run compose networks. Each OPA also loaded its
+policy from the fabric's output directory, not from what the boundary verified, so a restarted OPA could load bytes the
+boundary had refused.</p>
+<p><strong>After.</strong>
+- Each OPA shares its boundary's network namespace (<code>network_mode: service:boundary-&lt;domain&gt;</code>). It has no network of its
+  own and listens on <code>127.0.0.1:8181</code>, so only that boundary, and its delegation sidecar, can reach it.
+- OPA runs with <code>--authentication=token --authorization=basic</code>. The authorization policy admits the boundary's admin
+  token for policy loads and health, and its decision token for <code>POST /v1/data/data_mesh/...</code> only. An unauthenticated
+  call is refused with 401, and the decision token cannot write a policy.
+- OPA starts with no policy. The boundary loads the policy bytes it verified from the bundle, confirms by reading them
+  back that OPA serves exactly those bytes, and refuses to serve data until it does. Every pull repeats the confirmation,
+  so an OPA restart is repaired by the next pull.
+- Audit records name the policy revisions computed from the verified bytes, which are the rules OPA evaluated.
+- Discovery holds no OPA. Its portal requests now wait for the product's owner, and the owning boundary enforces the grant.
+  Previously a public product was approved by the portal at once. That is a change in behaviour.</p>
+<p><strong>Checked.</strong> <code>tests/unit/test_compose_doors.py</code> (containment, loopback, tokens, no duplicate keys in compose),
+<code>tests/unit/test_opa_policy.py</code> (the OPA client against a fake OPA with the same token rules, the gate's policy, a
+signed rule change activating by pull alone, the 503 while unconfirmed), and <code>make opa-containment</code> against the running
+stack: no container outside a boundary reaches any OPA, and OPA refuses writes without the boundary's token.</p>
+<h2 id="finding-an-owners-older-package-could-be-replayed-in-a-newer-bundle-g2">Finding: an owner's older package could be replayed in a newer bundle (G2)<a class="headerlink" href="#finding-an-owners-older-package-could-be-replayed-in-a-newer-bundle-g2" title="Permanent link">&para;</a></h2>
+<p><strong>Before.</strong> The gate checked the bundle's revision: a lower revision was refused, a newer one was taken. A package is
+signed by its owner, but nothing recorded which of an owner's packages a boundary had admitted. So a bundle at revision
+7 could carry the domain's signed package from revision 5, with its old, valid signature, and the boundary would enforce
+the older rules.</p>
+<p><strong>After.</strong> Each package carries a <code>sequence</code> that the signer raises whenever the package's files change, and keeps when
+they do not. A boundary keeps the highest sequence it has admitted for each package, with the digest of that package,
+in its state, and it survives a restart. A lower sequence is refused whatever the bundle revision. The same sequence with
+different bytes is refused too, because the owner signed two things under one number.</p>
+<p><strong>Checked.</strong> <code>tests/unit/test_package_sequence.py</code> signs real packages with the domain's key: re-signing unchanged content
+keeps the sequence, a change raises it, an older package in a newer bundle is refused, a restarted boundary refuses at
+startup, two contents under one sequence are refused, and a higher sequence activates. With the check disabled three of
+these fail. Live, all five boundaries admitted revision 3 with the marks for all six packages persisted.</p>
+<p><strong>Residual.</strong> A boundary's first admission of a package trusts the bundle's order, as it always did: it has no earlier
+high-water mark to compare with. The sequence is only as good as the owner's signer, which raises it on each change.</p>
+<h2 id="finding-the-bundles-trust-and-gateways-were-not-what-the-boundary-read-g3">Finding: the bundle's trust and gateways were not what the boundary read (G3)<a class="headerlink" href="#finding-the-bundles-trust-and-gateways-were-not-what-the-boundary-read-g3" title="Permanent link">&para;</a></h2>
+<p><strong>Before.</strong> The bundle carried <code>trust/</code> (the producer keys and the trust index) and <code>delegation/gateways.json</code> (the
+gateways a boundary accepts delegated calls from). The boundaries read their own mounted copies and did not compare them
+with the bundle. The article would have said the fabric distributes trust while a boundary kept a pinned copy.</p>
+<p><strong>After.</strong> On admit and on each pull, the boundary compares the bundle's <code>trust/</code> files and <code>delegation/gateways.json</code>
+with the mounts it reads (<code>LINEAGE_TRUST_DIR</code>, <code>DELEGATION_TRUST_DIR</code>). A difference is refused, the same as a changed
+contract. A boundary therefore only runs trust the bundle has signed. It does not read trust from the bundle itself, so a
+new producer key still needs the mount updated and the boundary's trust rebuilt. The fabric refuses the change until the
+two agree.</p>
+<p><strong>The agent registry is not in the bundle (G5).</strong> <code>delegation/agents.json</code> named each agent's roles, and no boundary
+enforced it. The domains' signed <code>allow_agents</code> is what governs which agent may act on a product, so the registry was
+removed from the bundle rather than enforced.</p>
+<p><strong>Checked.</strong> <code>tests/unit/test_fabric_gate.py</code>: a gateway list with different bytes is refused, a trust key the mount does
+not hold is refused, and matching mounts admit. With the comparison removed, two of these fail. Live: all five boundaries
+admit the bundle, and <code>make trust-smoke</code> passes.</p>
+<h2 id="finding-the-agents-still-shared-a-network-with-the-storage-g4">Finding: the agents still shared a network with the storage (G4)<a class="headerlink" href="#finding-the-agents-still-shared-a-network-with-the-storage-g4" title="Permanent link">&para;</a></h2>
+<p><strong>Before.</strong> The two agents stayed on <code>internal</code>, with Postgres, MinIO, the Iceberg catalog, Elasticsearch (the boundaries'
+audit index, with security disabled), discovery and the gateway. The OPA finding was closed, but an agent could still
+edit or delete audit records in Elasticsearch. The fabric's reconciliation against the hash-chained outboxes would report
+the change, so it was detected, not prevented.</p>
+<p><strong>After.</strong> The agents are on their own network, <code>agents</code>. Only the five boundaries' mTLS listeners and the dev IdP (which
+issues the agents' tokens) join it. The onboarding agent no longer holds <code>FINTECH_IRI_KEY</code>: <code>make trust-keys</code> mints the
+two customers' IRIs with the boundaries' key and writes them into the onboarding certificate directory, and the mock
+reads them from there.</p>
+<p><strong>Checked.</strong> <code>tests/unit/test_compose_doors.py</code> fails CI if an agent is on any network but <code>agents</code>, if storage, the
+audit index, discovery, the gateway or Fuseki joins <code>agents</code>, or if the onboarding agent has the IRI key. <code>make
+agent-network</code> checks the running stack from each agent's network: Postgres, MinIO, the Iceberg catalog, Elasticsearch,
+discovery, the gateway and Fuseki are unreachable, and the IdP and the boundaries' listeners are reachable.</p>
+<p><strong>Residual.</strong> The agents' network is the one place an agent can reach. A boundary's <code>:8444</code> listener is reachable from
+it by design, and a token from the IdP is the only credential an agent holds. The live check runs a probe container on
+the agent's network with the agent's image, because the agents are one-shot and their own network namespace is released
+when they exit.</p>
+<h2 id="finding-the-shared-core-was-signed-only-by-the-fabric-g5">Finding: the shared core was signed only by the fabric (G5)<a class="headerlink" href="#finding-the-shared-core-was-signed-only-by-the-fabric-g5" title="Permanent link">&para;</a></h2>
+<p><strong>Before.</strong> The ontology, the shapes and the identity parameters travelled in the bundle, under the fabric's manifest
+signature alone. No owner signed them, and no boundary compared its image with them. So the fabric could publish any
+vocabulary, and a boundary validated writes against its image without anything tying that image to the bundle.</p>
+<p><strong>After.</strong> The core is a package of its own, <code>core</code>, with the prefix <code>ontology/</code>. It is signed under the core steward's
+key, which is separate from the platform's guardrails key, and it has a pinned anchor (<code>core.pub</code>) and a sequence like
+the other packages. On admit and on each pull, a boundary compares its image's core, the version derived from it, its
+shapes and its identity parameters with the verified package, as it compares its trust. The identity parameters are the
+ones the boundary runs with, its IdP issuer and audience and the customer-IRI rule, so a boundary configured for a
+different issuer is refused. The shapes must be the bundle's exact set, because validation loads every shape in the
+directory.</p>
+<p><strong>Checked.</strong> <code>tests/unit/test_core_package.py</code>: a shape the fabric edits and re-signs in the manifest is refused; a
+boundary whose image carries a different core is refused at admit; an extra shape in the image is refused; an older core
+package inside a newer bundle is refused by sequence, and a matching image activates a higher sequence; a boundary with
+another identity is refused, and the matching identity admits; a core signed with the platform's key is refused. With
+the comparison removed, two of these fail.</p>
+<p><strong>Residuals.</strong> The identity parameters in the dev bundle are the dev stack's values. A production bundle must sign the
+production issuer and audience, or every boundary refuses it, which is the intended failure. The customer-IRI rule is a
+string in the core, and the code that implements it is pinned by the golden vectors in <code>semantics/core/identity-vectors.json</code>,
+not by a comparison at run time. The core steward's key is a separate key here; in production it sits with the
+shared-core owners, not the platform team.</p>
+<h2 id="the-seam">The seam<a class="headerlink" href="#the-seam" title="Permanent link">&para;</a></h2>
+<p><code>make fabric-demo</code> runs demo 1 end to end, and this is the question it answers: an agent asks a cross-domain question
+about a customer's risk.</p>
+<ol>
+<li>The agent asks the fabric's catalog for the products and gets, for each, the owning boundary and the path to ask.</li>
+<li>It reads risk scores from <code>boundary-risk-compliance</code> with its own delegated token. Allowed.</li>
+<li>It asks <code>boundary-accounts</code> for account facts with a token for that boundary. Refused: the guardrails do not show
+   personal data to a delegated read, whatever the domain says.</li>
+<li>It proposes a review note to the risk boundary. The owner decides; nothing is written until then.</li>
+<li>The evidence log shows the chain for the person, both decisions included, from metadata only.</li>
+</ol>
+<p>Step 3 is the one a reader may want changed. It is a policy decision, not a gap in the mechanism. Only accounts and
+risk-compliance have fixture data in this repo, so a second permitted domain needs a new fixture before the seam can
+read from two domains the policy allows.</p>
+<h2 id="the-seven-demos">The seven demos<a class="headerlink" href="#the-seven-demos" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Demo</th>
+<th>Claim</th>
+<th>Expected result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>demo_1_seam</code></td>
+<td>One cross-domain question, discovered through the fabric</td>
+<td>Risk read 200; accounts read refused; proposal 201; evidence shows both decisions</td>
+</tr>
+<tr>
+<td><code>demo_2_fabric_down</code></td>
+<td>Boundaries keep enforcing with the fabric down</td>
+<td>Enforcement continues with the fabric down; the outage is recorded and the next pull clears it</td>
+</tr>
+<tr>
+<td><code>demo_3_fabric_edits_policy</code></td>
+<td>The fabric cannot write domain rules</td>
+<td>Edited rule refused; boundary stays on its last good revision</td>
+</tr>
+<tr>
+<td><code>demo_4_rollback_refused</code></td>
+<td>Republishing an older bundle is refused</td>
+<td>Revision 2 refused after revision 3 was admitted</td>
+</tr>
+<tr>
+<td><code>demo_5_forged_evidence</code></td>
+<td>The fabric cannot forge evidence</td>
+<td>Forged snapshot does not verify; edited record reported; edited log entry breaks the chain; an outbox line edited after shipping is reported and not indexed</td>
+</tr>
+<tr>
+<td><code>demo_6_one_domain_cannot_sign</code></td>
+<td>One domain cannot sign for another</td>
+<td>Risk-compliance signature on an accounts snapshot does not verify; the accounts key's does</td>
+</tr>
+<tr>
+<td><code>demo_7_drift</code></td>
+<td>A held boundary shows in the drift report</td>
+<td>The held boundary is named behind revision 4 until its pull activates it; the report then shows in sync</td>
+</tr>
+</tbody>
+</table>
+<h2 id="run-it">Run it<a class="headerlink" href="#run-it" title="Permanent link">&para;</a></h2>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>make<span class="w"> </span>trust-keys<span class="w">          </span><span class="c1"># dev keys, CA, fabric key and anchors, policy packages, and the governance bundle in platform/fabric/out (run before docker compose up)</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>make<span class="w"> </span>fabric-test<span class="w">         </span><span class="c1"># the fabric&#39;s unit tests</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>make<span class="w"> </span>fabric-demo<span class="w">         </span><span class="c1"># the seven demos</span>
+</span></code></pre></div>
+<p>With the stack up, <code>GET /fabric/status</code> on a boundary reports what it enforces, when it last pulled, and its last refusal.
+It is served on a loopback admin listener (<code>127.0.0.1:9100</code>) that compose and nginx do not publish. Each boundary also
+writes that status to the shared status directory, and <code>python -m fabric.drift --status-dir &lt;dir&gt;</code> builds the drift
+report from those files. nginx routes only <code>/products/</code> to a boundary.</p>
+<h2 id="residuals">Residuals<a class="headerlink" href="#residuals" title="Permanent link">&para;</a></h2>
+<p>These are real limits of the current version. They are listed so nobody mistakes them for finished work.</p>
+<ul>
+<li><strong>Shared grant table.</strong> Grants are still one Postgres table that every boundary reads. A boundary checks the grant for
+  its own products, but the table is not partitioned by domain.</li>
+<li><strong>Shared, writable attestation directory in compose.</strong> The boundaries write attestations into one directory. A
+  boundary can only write what its own key signs, and readers verify signatures, so a foreign file is refused. The
+  directory itself is still shared.</li>
+<li><strong>Checkpoints must live outside the log's writer.</strong> A writer with file access can delete checkpoints, and the log
+  then verifies. The checkpoints have to be published somewhere that writer cannot edit.</li>
+<li><strong>The evidence collector runs by hand.</strong> <code>python -m fabric.collect</code> reads the boundaries' outboxes. It is not scheduled,
+  and the evidence query is a library call, not an endpoint.</li>
+<li><strong>The catalog is not in compose.</strong> The discovery app runs in-process in the demos and against a published bundle with
+  <code>FABRIC_BUNDLE_DIR</code>. Agents in the live stack still use the portal.</li>
+<li><strong>The revision counter lives in the output directory.</strong> Deleting the published bundle restarts the count at 1, and
+  every boundary then refuses it as a rollback. That fails closed, but it stops the platform until someone restores the
+  bundle or raises the revision. A persisted high-water mark is the fix.</li>
+<li><strong>Contracts still come from the image.</strong> The boundary reads its own domain's product fields from its image copy, so a
+  contract change the bundle carries is refused until the image is rebuilt. Rules activate by pull alone.</li>
+<li><strong>An OPA restart denies until the next pull.</strong> A restarted OPA starts empty, so decisions are denied (fail closed) until
+  the boundary's next pull reloads the verified policy, up to one pull interval. The status reports <code>policy_confirmed</code>
+  as it was before the restart until then.</li>
+<li><strong>The delegation sidecar shares the boundary's namespace, and so can reach its OPA on loopback.</strong> It is platform code
+  with its own key, but it is inside the boundary's trust zone.</li>
+<li><strong>Withholding is not detected.</strong> The outbox chain shows that what a boundary sent is consistent. A boundary that never
+  sends a record, or truncates the tail of its own file, is not caught by the chain. A checkpoint kept outside the
+  boundary's reach is the fix.</li>
+<li><strong>Max staleness is off by default.</strong> Unset, a boundary keeps enforcing through an outage, so rules revoked during the
+  outage stay in force there. When <code>FABRIC_MAX_STALENESS_SECONDS</code> is set, data reads fail closed with 503. Writes are not
+  gated by it.</li>
+<li><strong>Boundaries do not compare the bundle's trust and delegation copies.</strong> The bundle publishes <code>trust/</code> and
+  <code>delegation/</code>, but the lineage and delegation checks read each boundary's mounted directory, and the gate does not
+  compare the two. A mismatch is not detected. The fix is to compare them on admit, or to read them from the verified bundle.</li>
+<li><strong>The fabric is a single instance in compose.</strong> Its outage is handled as described above, but there is no replica
+  or failover.</li>
+<li><strong>A retired key is still in the producer directory.</strong> <code>governed-writer.pub</code> is in <code>trust-config</code> with no product
+  mapped to it. It should be removed so nobody reads it as a live signer.</li>
+<li><strong>Keys are dev keys.</strong> <code>make trust-keys</code> writes the fabric, platform and domain keys to gitignored directories. Production
+  puts them in KMS, with the anchors distributed to each boundary's read-only configuration.</li>
+<li><strong>The old Elasticsearch discovery does not exist.</strong> Elasticsearch holds only the audit index. The path marked
+  <code>fabric-before</code> is the in-memory YAML portal in <code>platform/discovery/backend</code>. It still runs for the human portal.</li>
+</ul>
+<h2 id="where-to-read-next">Where to read next<a class="headerlink" href="#where-to-read-next" title="Permanent link">&para;</a></h2>
+<ul>
+<li>The brief's acceptance criteria are in the PR descriptions for F1 to F8.</li>
+<li><a href="../trust-gaps/">Trust gaps</a>: the boundary, identity and grants this builds on.</li>
+<li><a href="../agent-gaps/">Agent gaps</a>: agents as governed participants.</li>
+<li><a href="../../../architecture/00-overview/">Architecture overview</a>: the fabric in the overall design.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/naren-chakraview" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.indexes", "navigation.top", "toc.follow", "search.suggest", "search.highlight", "content.code.annotate", "content.code.copy", "content.tabs.link"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+        <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+      
+        <script src="../../../javascripts/mermaid-init.js"></script>
+      
+    
+  </body>
+</html>
